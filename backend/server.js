@@ -23,6 +23,8 @@ import { createRequire } from "module";
 import multer from "multer";
 import analyticsShared from "./analyticsShared.cjs";
 import { createAvatarThumbs } from "./avatarThumbs.js";
+// Global Gemini gate: concurrency cap, queue, shared 429 cooldown, cost log + daily budget (see aiGate.js)
+import { configureAIGate, recordAIUsage, runAI, setSpentToday, wrapGenAI } from "./aiGate.js";
 import {
   getLiveStreamStats,
   hasLiveStream,
@@ -1331,10 +1333,13 @@ async function createReadSignedUrlIfExists(storagePath) {
 
   const GEMINI_GAME_MODEL = process.env.GEMINI_GAME_MODEL || "gemini-3.6-flash";
   const GEMINI_GAME_FALLBACK_MODEL = process.env.GEMINI_GAME_FALLBACK_MODEL || "gemini-3.1-flash-lite";
+  // Cheaper model for light tasks (chat, short answer grading, small module tools, chatbot-training
+  // summaries). Set GEMINI_CHEAP_MODEL=<same as GEMINI_GAME_MODEL> to turn this routing off.
+  const GEMINI_CHEAP_MODEL = process.env.GEMINI_CHEAP_MODEL || GEMINI_GAME_FALLBACK_MODEL;
   const OPENAI_GAME_MODEL =
     process.env.OPENAI_GAME_MODEL || process.env.OPENAI_MODEL || "gpt-4o-mini";
   const geminiGameAI = process.env.GEMINI_API_KEY
-    ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+    ? wrapGenAI(new GoogleGenerativeAI(process.env.GEMINI_API_KEY))
     : null;
 
   const gameUpload = multer({
@@ -2717,7 +2722,7 @@ Respond with ONLY a JSON object in this exact shape, nothing else, no markdown:
     const prompt = buildGradingPrompt({ question, correctAnswer, studentAnswer });
 
     const model = geminiGameAI.getGenerativeModel({
-      model: GEMINI_GAME_MODEL,
+      model: GEMINI_CHEAP_MODEL,
       generationConfig: {
         temperature: 0,
         maxOutputTokens: 512,
@@ -2733,13 +2738,13 @@ Respond with ONLY a JSON object in this exact shape, nothing else, no markdown:
       },
     });
 
-    const modelsToTry = [GEMINI_GAME_MODEL, GEMINI_GAME_FALLBACK_MODEL].filter(Boolean);
+    const modelsToTry = [...new Set([GEMINI_CHEAP_MODEL, GEMINI_GAME_MODEL].filter(Boolean))];
     let lastError;
 
     for (const modelName of modelsToTry) {
       try {
         const attemptModel =
-          modelName === GEMINI_GAME_MODEL
+          modelName === GEMINI_CHEAP_MODEL
             ? model
             : geminiGameAI.getGenerativeModel({
                 model: modelName,
@@ -6310,6 +6315,45 @@ app.post("/auth/send-forgot-password-pin", async (req, res) => {
     });
   }
 
+  // ── Global AI spend guard (see aiGate.js) ──────────────────────────────
+  // Totals are saved to Firestore (ai_budget/<day>) so a restart can't reset
+  // today's spend. Cap: AI_DAILY_BUDGET_USD (default 1.00; 0 turns the cap off).
+  configureAIGate({
+    dayKey: () => getUsageDayKey(),
+    persist: async (day, delta) => {
+      const byModel = {};
+      for (const [name, m] of Object.entries(delta.byModel || {})) {
+        byModel[name] = {
+          usd: FieldValue.increment(m.usd),
+          calls: FieldValue.increment(m.calls),
+          tokensIn: FieldValue.increment(m.tokensIn),
+          tokensOut: FieldValue.increment(m.tokensOut),
+        };
+      }
+      await db.collection("ai_budget").doc(day).set(
+        {
+          date: day,
+          usd: FieldValue.increment(delta.usd),
+          calls: FieldValue.increment(delta.calls),
+          tokensIn: FieldValue.increment(delta.tokensIn),
+          tokensOut: FieldValue.increment(delta.tokensOut),
+          byModel,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    },
+  });
+  (async () => {
+    try {
+      const day = getUsageDayKey();
+      const snap = await db.collection("ai_budget").doc(day).get();
+      if (snap.exists) setSpentToday({ day, ...snap.data() });
+    } catch (error) {
+      console.warn("Could not load today's AI spend:", error?.message || error);
+    }
+  })();
+
   app.get("/usage/daily", requireAuth, async (req, res) => {
     try {
       return res.json(await getDailyUsageSnapshot(req.user.uid));
@@ -6588,8 +6632,8 @@ async function generateGameWithGeminiDirect({ prompt, files, gameType, numberOfQ
       msg.includes("overloaded") ||
       msg.includes("high demand") ||
       msg.includes("fetch failed") ||
-      msg.includes("timeout") ||
-      msg.includes("429")
+      msg.includes("timeout")
+      // 429 is retried (with a shared cooldown) by the gate in aiGate.js
     );
   };
 
@@ -7396,6 +7440,7 @@ app.post("/create-admin", async (req, res) => {
     const msg = String(err?.message || "");
     const status = Number(err?.status) || 0;
     if (err?.aiFormat) return "format";
+    if (err?.fromGate) return "quota"; // queue full / daily budget reached: don't retry, report as busy
     if (status === 402 || /payment required|credits? (are )?depleted|billing/i.test(msg)) return "billing";
     if (status === 429 || /quota|rate.?limit|resource.?exhausted|too many requests/i.test(msg)) return "quota";
     if (
@@ -18116,8 +18161,9 @@ async function findMatchingChatbotTraining(message, limit = 5, minScore = MIN_TR
       throw new Error("Gemini API key is not configured.");
     }
 
-    const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
+    const model = process.env.GEMINI_MODEL || GEMINI_CHEAP_MODEL;
 
+    const data = await runAI(async () => {
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
@@ -18141,12 +18187,16 @@ async function findMatchingChatbotTraining(message, limit = 5, minScore = MIN_TR
       }
     );
 
-    const data = await response.json().catch(() => ({}));
-
+    const body = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      throw new Error(data?.error?.message || "Gemini request failed.");
+      const err = new Error(body?.error?.message || "Gemini request failed.");
+      err.status = response.status; // lets the gate recognise 429 / 503
+      throw err;
     }
+    return body;
+    });
+    recordAIUsage(model, data?.usageMetadata, "chat");
 
     const text =
       data?.candidates?.[0]?.content?.parts
@@ -20180,7 +20230,7 @@ async function findMatchingChatbotTraining(message, limit = 5, minScore = MIN_TR
   async function generateTriggersFromFileContent(extractedText, userResponse = "") {
     if (!geminiGameAI) return [];
     try {
-      const model = geminiGameAI.getGenerativeModel({ model: GEMINI_GAME_MODEL });
+      const model = geminiGameAI.getGenerativeModel({ model: GEMINI_CHEAP_MODEL });
       const prompt = `
   You are an AI assistant helping to train a chatbot. 
   Based on the following document content, generate 3 to 5 short, distinct trigger phrases or keywords that a user might say to get this information.
@@ -20212,7 +20262,7 @@ async function findMatchingChatbotTraining(message, limit = 5, minScore = MIN_TR
   async function generateSummaryResponseFromFileContent(extractedText) {
     if (!geminiGameAI) return "Please refer to the attached file for details.";
     try {
-      const model = geminiGameAI.getGenerativeModel({ model: GEMINI_GAME_MODEL });
+      const model = geminiGameAI.getGenerativeModel({ model: GEMINI_CHEAP_MODEL });
       const prompt = `
   You are an AI assistant helping to train a chatbot. 
   Provide a concise, helpful chatbot response (2-3 sentences) based on the following document content.
@@ -20233,7 +20283,7 @@ async function findMatchingChatbotTraining(message, limit = 5, minScore = MIN_TR
   async function generateSplitTrainingDataFromFileContent(extractedText) {
     if (!geminiGameAI) return [];
     try {
-      const model = geminiGameAI.getGenerativeModel({ model: GEMINI_GAME_MODEL });
+      const model = geminiGameAI.getGenerativeModel({ model: GEMINI_CHEAP_MODEL });
       const prompt = `
   You are an expert chatbot training data generator.
   Read the following document content and split it into distinct, logical knowledge chunks.
@@ -21267,7 +21317,7 @@ async function findMatchingChatbotTraining(message, limit = 5, minScore = MIN_TR
   async function callGeminiForModuleTool(prompt) {
     if (!geminiGameAI) throw new Error("Gemini API key is missing.");
     const model = geminiGameAI.getGenerativeModel({
-      model: GEMINI_GAME_MODEL,
+      model: GEMINI_CHEAP_MODEL,
       generationConfig: {
         temperature: 0.4,
         maxOutputTokens: 4096,
