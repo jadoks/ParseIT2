@@ -28,6 +28,7 @@ import ProspectusManager from "./Final_Admin_Components/ProspectusManager";
 import Settings from "./Final_Admin_Components/Settings";
 import Sidebar from "./Final_Admin_Components/Sidebar";
 import StudentAtRisk from "./Final_Admin_Components/StudentAtRisk";
+import { ScrollRevealProvider, useScrollReveal } from "./screens/ScrollReveal";
 import Honors from "./teacher_components/Honors";
 import { FONT_BODY, FONT_TITLE, WEIGHT_EMPHASIS, WEIGHT_TITLE } from "./theme/typography";
 
@@ -96,6 +97,8 @@ type ScreenSnapshot = {
 
 export default function AdminApp({ onLogout, currentAdmin }: Props) {
   const { width } = useWindowDimensions();
+  // Charts and numbers on the Analytics page animate when they scroll into view.
+  const reveal = useScrollReveal();
 
   const insets = useSafeAreaInsets();
 
@@ -437,18 +440,22 @@ export default function AdminApp({ onLogout, currentAdmin }: Props) {
           />
         )}
 
-        <ScrollView
-          style={styles.content}
-          contentContainerStyle={[
-            styles.contentContainer,
-            isMobile && styles.contentContainerMobile,
-            styles.contentContainerGrow,
-          ]}
-          showsVerticalScrollIndicator={true}
-          keyboardShouldPersistTaps="handled"
-        >
-          {renderContent()}
-        </ScrollView>
+        <ScrollRevealProvider value={reveal.controller}>
+          <ScrollView
+            style={styles.content}
+            contentContainerStyle={[
+              styles.contentContainer,
+              isMobile && styles.contentContainerMobile,
+              styles.contentContainerGrow,
+            ]}
+            showsVerticalScrollIndicator={true}
+            keyboardShouldPersistTaps="handled"
+            onScroll={reveal.onScroll}
+            scrollEventThrottle={32}
+          >
+            {renderContent()}
+          </ScrollView>
+        </ScrollRevealProvider>
       </View>
 
       {isMobile && (

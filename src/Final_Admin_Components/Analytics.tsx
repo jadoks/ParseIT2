@@ -12,7 +12,16 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import Svg, { Circle, Line, Path, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, ClipPath, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
+import {
+  AnimatedDonutChart,
+  AnimatedRingGauge,
+  easeInOutCubic,
+  easeOutCubic,
+  GrowBar,
+  useReveal,
+} from "../screens/AnimatedCharts";
+import { CountUpText, useInView } from "../screens/ScrollReveal";
 
 // Display helper: "jade lisondra" -> "Jade Lisondra"
 const toTitleCase = (value?: string | null): string =>
@@ -247,7 +256,7 @@ function SummaryCard({
         <Text style={[styles.summaryLabel, { marginBottom: 0, flex: 1, flexShrink: 1 }]}>{label}</Text>
         {onInfoPress ? <InfoButton onPress={onInfoPress} /> : null}
       </View>
-      <Text style={styles.summaryValue}>{value}</Text>
+      <CountUpText style={styles.summaryValue} value={value} />
       <Text
         style={[
           styles.summaryTrend,
@@ -310,15 +319,10 @@ function ProgressBar({ label, value, suffix = "%" }: ProgressBarProps) {
     <View style={styles.progressBlock}>
       <View style={styles.progressLabelRow}>
         <Text style={styles.progressLabel}>{label}</Text>
-        <Text style={styles.progressValue}>
-          {safeValue}
-          {suffix}
-        </Text>
+        <CountUpText style={styles.progressValue} value={`${safeValue}${suffix}`} />
       </View>
 
-      <View style={styles.progressTrack}>
-        <View style={[styles.progressFill, { width: `${safeValue}%` }]} />
-      </View>
+      <GrowBar percent={safeValue} trackStyle={styles.progressTrack} fillStyle={styles.progressFill} />
     </View>
   );
 }
@@ -340,16 +344,15 @@ function StatRow({
         <Text style={[styles.statRowLabel, { flex: 0, paddingRight: 0, flexShrink: 1 }]}>{label}</Text>
         {onInfoPress ? <InfoButton onPress={onInfoPress} /> : null}
       </View>
-      <Text
+      <CountUpText
         style={[
           styles.statRowValue,
           tone === "danger" && styles.statRowValueDanger,
           tone === "success" && styles.statRowValueSuccess,
           tone === "warning" && styles.statRowValueWarning,
         ]}
-      >
-        {value}
-      </Text>
+        value={value}
+      />
     </View>
   );
 }
@@ -426,6 +429,9 @@ function AcademicTrendChart({
   departmentAverage: number;
   onInfo: (key: InfoKey) => void;
 }) {
+  // The line draws from left to right once the chart scrolls into view.
+  const { ref: chartRef, inView: chartInView, onLayout: onChartLayout } = useInView();
+  const reveal = useReveal(JSON.stringify(data.map((item) => item.average)), 1700, 150, chartInView);
   const isSmall = width < 768;
   const isVerySmall = width < 480;
 
@@ -475,19 +481,17 @@ function AcademicTrendChart({
 
         <View style={styles.trendMetricGridInline}>
           <View style={styles.trendMetricCard}>
-            <Text style={styles.trendMetricValue}>{completionRate}%</Text>
+            <CountUpText style={styles.trendMetricValue} value={`${completionRate}%`} />
             <TrendMetricLabel label="Submission Completion" onInfoPress={() => onInfo("submissionCompletion")} />
           </View>
 
           <View style={styles.trendMetricCard}>
-            <Text style={styles.trendMetricValue}>
-              {assignmentCompletionRate}%
-            </Text>
+            <CountUpText style={styles.trendMetricValue} value={`${assignmentCompletionRate}%`} />
             <TrendMetricLabel label="Grading Completion" onInfoPress={() => onInfo("gradingCompletion")} />
           </View>
 
           <View style={styles.trendMetricCard}>
-            <Text style={styles.trendMetricValue}>{departmentAverage}%</Text>
+            <CountUpText style={styles.trendMetricValue} value={`${departmentAverage}%`} />
             <TrendMetricLabel label="Institution Average" onInfoPress={() => onInfo("departmentAverage")} />
           </View>
         </View>
@@ -515,6 +519,9 @@ function AcademicTrendChart({
   const pathData = points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
     .join(" ");
+  const baselineY = chartHeight - paddingBottom;
+  const areaData = `${pathData} L ${points[points.length - 1].x} ${baselineY} L ${points[0].x} ${baselineY} Z`;
+  const revealX = paddingLeft + (graphWidth + 8) * easeInOutCubic(reveal);
 
   const guideValues = [
     maxValue,
@@ -557,8 +564,17 @@ function AcademicTrendChart({
         </View>
       </View>
 
-      <View style={styles.trendChartScrollGuard}>
+      <View ref={chartRef} onLayout={onChartLayout} collapsable={false} style={styles.trendChartScrollGuard}>
         <Svg width={chartWidth} height={chartHeight}>
+          <Defs>
+            <LinearGradient id="adminTrendArea" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#8B0000" stopOpacity={0.2} />
+              <Stop offset="1" stopColor="#8B0000" stopOpacity={0.02} />
+            </LinearGradient>
+            <ClipPath id="adminTrendClip">
+              <Rect x={0} y={0} width={Math.max(revealX, 0)} height={chartHeight} />
+            </ClipPath>
+          </Defs>
           <Rect
             x={0}
             y={0}
@@ -612,14 +628,17 @@ function AcademicTrendChart({
             strokeWidth={1}
           />
 
-          <Path
-            d={pathData}
-            fill="none"
-            stroke="#8B0000"
-            strokeWidth={3}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <G clipPath="url(#adminTrendClip)">
+            <Path d={areaData} fill="url(#adminTrendArea)" />
+            <Path
+              d={pathData}
+              fill="none"
+              stroke="#8B0000"
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </G>
 
           {points.map((point, index) => {
             // Show fewer labels on very small screens to prevent text overlap
@@ -631,12 +650,16 @@ function AcademicTrendChart({
                 index % Math.ceil(points.length / 3) === 0
               : true;
 
+            // Each dot (and its value) appears as the line reaches it.
+            const appear = Math.max(0, Math.min(1, (revealX - point.x) / 22));
+            if (appear <= 0) return null;
+
             return (
               <React.Fragment key={`${point.label}-${index}`}>
                 <Circle
                   cx={point.x}
                   cy={point.y}
-                  r={5}
+                  r={5 * easeOutCubic(appear)}
                   fill="#8B0000"
                   stroke="#FFFFFF"
                   strokeWidth={2}
@@ -647,6 +670,7 @@ function AcademicTrendChart({
                   fontSize="11"
                   fontWeight="700"
                   fill="#2B1111"
+                  opacity={Math.max(0, Math.min(1, (appear - 0.4) * 1.8))}
                   textAnchor="middle"
                 >
                   {`${point.average}%`}
@@ -1264,6 +1288,41 @@ export default function Analytics({ width, apiBaseUrl }: AnalyticsProps) {
             <Ionicons name="analytics-outline" size={24} color="#8B0000" />
           }
         >
+          <View style={styles.adminDonutRow}>
+            <View style={styles.adminDonutCol}>
+              <Text style={styles.adminDonutCaption}>Pass rate</Text>
+              <AnimatedDonutChart
+                data={[
+                  { name: "Pass", population: analytics.summary.passRate, color: "#1E8E4E" },
+                  { name: "Fail", population: analytics.summary.failRate, color: "#C62828" },
+                ]}
+                size={isMobile ? 150 : 160}
+                centerValue={analytics.summary.passRate}
+                centerLabel="% passed"
+              />
+            </View>
+            <View style={styles.adminDonutCol}>
+              <Text style={styles.adminDonutCaption}>Student status</Text>
+              <AnimatedDonutChart
+                data={[
+                  {
+                    name: "On track",
+                    population: Math.max(
+                      0,
+                      analytics.totals.totalStudents - analytics.summary.atRiskCount - analytics.summary.noDataCount
+                    ),
+                    color: "#1E8E4E",
+                  },
+                  { name: "Assignment risk", population: analytics.summary.atRiskCount, color: "#C62828" },
+                  { name: "No data", population: analytics.summary.noDataCount, color: "#9CA3AF" },
+                ]}
+                size={isMobile ? 150 : 160}
+                centerValue={analytics.totals.totalStudents}
+                centerLabel="students"
+              />
+            </View>
+          </View>
+
           <View style={[styles.departmentOverviewGrid, isMobile && styles.departmentOverviewGridMobile]}>
             <View style={[styles.departmentOverviewItem, isMobile && styles.departmentOverviewItemMobile]}>
               <StatRow label="Total Students" value={`${analytics.totals.totalStudents}`} />
@@ -1337,23 +1396,17 @@ export default function Analytics({ width, apiBaseUrl }: AnalyticsProps) {
           ).length !== 1 ? (
             <View style={styles.trendMetricGrid}>
               <View style={styles.trendMetricCard}>
-                <Text style={styles.trendMetricValue}>
-                  {analytics.summary.completionRate}%
-                </Text>
+                <CountUpText style={styles.trendMetricValue} value={`${analytics.summary.completionRate}%`} />
                 <TrendMetricLabel label="Submission Completion" onInfoPress={() => openInfo("submissionCompletion")} />
               </View>
 
               <View style={styles.trendMetricCard}>
-                <Text style={styles.trendMetricValue}>
-                  {analytics.summary.assignmentCompletionRate}%
-                </Text>
+                <CountUpText style={styles.trendMetricValue} value={`${analytics.summary.assignmentCompletionRate}%`} />
                 <TrendMetricLabel label="Grading Completion" onInfoPress={() => openInfo("gradingCompletion")} />
               </View>
 
               <View style={styles.trendMetricCard}>
-                <Text style={styles.trendMetricValue}>
-                  {analytics.summary.departmentAverage}%
-                </Text>
+                <CountUpText style={styles.trendMetricValue} value={`${analytics.summary.departmentAverage}%`} />
                 <TrendMetricLabel label="Institution Average" onInfoPress={() => openInfo("departmentAverage")} />
               </View>
             </View>
@@ -1401,13 +1454,18 @@ export default function Analytics({ width, apiBaseUrl }: AnalyticsProps) {
           }
         >
           {topYears.length ? (
-            topYears.map((item) => (
-              <ProgressBar
-                key={item.label}
-                label={`${item.label} (${item.students} unique • ${item.enrollmentCount ?? item.students} enrollments)`}
-                value={item.value}
-              />
-            ))
+            <View style={styles.adminGaugeGrid}>
+              {topYears.map((item) => (
+                <AnimatedRingGauge
+                  key={item.label}
+                  value={item.value}
+                  color={item.value >= 75 ? "#1E8E4E" : "#C62828"}
+                  label={item.label}
+                  sublabel={`${item.students} students • ${item.enrollmentCount ?? item.students} enrollments`}
+                  width={132}
+                />
+              ))}
+            </View>
           ) : (
             <EmptyState text="No year-level analytics available yet." />
           )}
@@ -1495,6 +1553,10 @@ export default function Analytics({ width, apiBaseUrl }: AnalyticsProps) {
 
 const styles = StyleSheet.create({
   heroRow: { marginBottom: 20 },
+  adminDonutRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", gap: 20, marginBottom: 18 },
+  adminDonutCol: { alignItems: "center", maxWidth: 260 },
+  adminDonutCaption: { fontSize: 13, fontWeight: "700", color: "#2B1111", marginBottom: 10 },
+  adminGaugeGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16 },
   heroCard: {
     backgroundColor: "#FFFFFF", borderRadius: 24, borderWidth: 1, borderColor: "#EBD4D4",
     padding: 24, flexDirection: "row", alignItems: "center", justifyContent: "space-between",

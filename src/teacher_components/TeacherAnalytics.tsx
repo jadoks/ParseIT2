@@ -1,7 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
-  Animated,
-  Easing,
   Modal,
   Pressable,
   ScrollView,
@@ -16,9 +14,9 @@ import {
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
 import { buildTeacherAnalytics } from "../analytics/analyticsService";
 import { getScorePercent, normalizeAssignmentStatus } from "../analytics/metrics";
-import { AnimatedDonutChart, AnimatedLineChart, AnimatedRingGauge } from "../screens/AnimatedCharts";
+import { AnimatedDonutChart, AnimatedLineChart, AnimatedRingGauge, GrowBar } from "../screens/AnimatedCharts";
 import { AssignmentCourse } from "../screens/Assignments";
-import { CountUpText, ScrollRevealProvider, useInView, useScrollReveal } from "../screens/ScrollReveal";
+import { CountUpText, ScrollRevealProvider, useScrollReveal } from "../screens/ScrollReveal";
 import { FONT_BODY, FONT_TITLE, WEIGHT_EMPHASIS, WEIGHT_TITLE } from '../theme/typography';
 
 // Display helper: "jade lisondra" -> "Jade Lisondra"
@@ -354,22 +352,6 @@ const HorizontalBar = ({
   rightText?: string;
 }) => {
   const widthPercent = formatPercentWidth(value, maxValue);
-  const grow = useRef(new Animated.Value(0)).current;
-  const { ref: trackRef, inView, onLayout: onTrackLayout } = useInView();
-
-  // The bar fills from the left once it scrolls into view (and again if the value changes).
-  useEffect(() => {
-    grow.setValue(0);
-    if (!inView) return;
-    const run = Animated.timing(grow, {
-      toValue: 1,
-      duration: 900,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    });
-    run.start();
-    return () => run.stop();
-  }, [widthPercent, grow, inView]);
 
   return (
     <View style={styles.barRow}>
@@ -379,17 +361,11 @@ const HorizontalBar = ({
         </Text>
         <Text style={styles.barRightValue}>{rightText ?? value}</Text>
       </View>
-      <View ref={trackRef} onLayout={onTrackLayout} collapsable={false} style={styles.barTrack}>
-        <Animated.View
-          style={[
-            styles.barFill,
-            {
-              width: grow.interpolate({ inputRange: [0, 1], outputRange: ["0%", widthPercent] }),
-              backgroundColor: color,
-            },
-          ]}
-        />
-      </View>
+      <GrowBar
+        percent={widthPercent}
+        trackStyle={styles.barTrack}
+        fillStyle={[styles.barFill, { backgroundColor: color }]}
+      />
     </View>
   );
 };

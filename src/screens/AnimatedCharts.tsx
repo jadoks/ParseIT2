@@ -1,56 +1,65 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Svg, {
-    Circle,
-    ClipPath,
-    Defs,
-    G,
-    Line,
-    LinearGradient,
-    Path,
-    Rect,
-    Stop,
-    Text as SvgText,
+  Circle,
+  ClipPath,
+  Defs,
+  G,
+  Line,
+  LinearGradient,
+  Path,
+  Rect,
+  Stop,
+  Text as SvgText,
 } from 'react-native-svg';
 import { FONT_BODY } from '../theme/typography';
-import { useInView } from './ScrollReveal';
+import { useInView, useTimeline } from './ScrollReveal';
 
-// Animated charts for the student Analytics screen.
+// Animated charts, shared by the student, teacher and admin Analytics screens.
 //
 // Drawn with react-native-svg (already installed: react-native-chart-kit depends on it)
-// and the built-in Animated API, so no new package is needed. Each chart plays its
-// animation when it first appears and again whenever its data changes.
+// and the built-in Animated API, so no new package is needed. Each chart waits until it
+// scrolls into view, plays once, and plays again only if its data changes.
 //
-// The animation is driven by a plain 0..1 number kept in React state, not by animated
-// SVG props, so it behaves the same on Android, iOS and web.
+// Smoothness notes:
+//  - useReveal() gives a plain linear 0..1 clock and each chart applies ONE easing to it
+//    (so the motion no longer rushes at the start and crawls at the end).
+//  - Static parts (grid lines, axis labels) are memoised, so only the moving shapes are
+//    re-drawn on every frame.
+//  - Each chart fades and slides in with the native driver, and GrowBar fills with the
+//    native driver, so those parts stay smooth even when the JS thread is busy.
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+export const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+export const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clampScore = (n: unknown) => Math.max(0, Math.min(100, Number(n) || 0));
 const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
-// 0 -> 1 over `duration` ms once `enabled`. Restarts whenever `signature` changes (new data).
-function useReveal(signature: string, duration = 1000, delay = 150, enabled = true) {
-  const [progress, setProgress] = useState(0);
+// 0 -> 1 (linear) over `duration` ms once `enabled`. Restarts whenever `signature`
+// changes (new data). Apply an easing function to the returned value.
+// (useTimeline only asks for the next frame after the previous one was drawn.)
+export function useReveal(signature: string, duration = 1100, delay = 120, enabled = true) {
+  return useTimeline(signature, duration, delay, enabled);
+}
+
+// Fade + slide up, run by the native driver as soon as the chart is on screen.
+function useEntrance(enabled: boolean) {
+  const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    setProgress(0);
-    if (!enabled) return; // waits until the chart scrolls into view
-    const value = new Animated.Value(0);
-    const id = value.addListener(({ value: v }) => setProgress(v));
-    const animation = Animated.timing(value, {
+    if (!enabled) return;
+    const run = Animated.timing(v, {
       toValue: 1,
-      duration,
-      delay,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      duration: 600,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      useNativeDriver: true,
     });
-    animation.start();
-    return () => {
-      animation.stop();
-      value.removeListener(id);
-    };
-  }, [signature, duration, delay, enabled]);
-  return progress;
+    run.start();
+    return () => run.stop();
+  }, [enabled, v]);
+  return {
+    opacity: v,
+    transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+  };
 }
 
 const GRID = [0, 25, 50, 75, 100];
@@ -63,7 +72,8 @@ type BarProps = { data: number[]; labels: string[]; width: number; height: numbe
 
 export const AnimatedBarChart = ({ data, labels, width, height }: BarProps) => {
   const { ref, inView, onLayout } = useInView();
-  const p = useReveal(JSON.stringify(data), 1000, 150, inView);
+  const p = useReveal(JSON.stringify(data), 1300, 150, inView);
+  const entrance = useEntrance(inView);
   const padX = 22;
   const padTop = 26;
   const padBottom = 34;
@@ -72,34 +82,57 @@ export const AnimatedBarChart = ({ data, labels, width, height }: BarProps) => {
   const count = Math.max(data.length, 1);
   const slot = plotW / count;
   const barW = Math.min(slot * 0.52, 56);
-  const stagger = 0.4; // bars start one after another
+  const stagger = 0.35; // bars start one after another
 
-  return (
-    <View ref={ref} onLayout={onLayout} collapsable={false}>
-    <Svg width={width} height={height}>
-      <Defs>
-        <LinearGradient id="aBarGrad" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#B42323" />
-          <Stop offset="1" stopColor="#7A0000" />
-        </LinearGradient>
-      </Defs>
-
-      {GRID.map((g) => {
+  const labelKey = labels.join('|');
+  const grid = useMemo(
+    () =>
+      GRID.map((g) => {
         const y = padTop + (1 - g / 100) * plotH;
         return <Line key={g} x1={padX} x2={width - padX} y1={y} y2={y} stroke="#EEE5E5" strokeWidth={1} />;
-      })}
+      }),
+    [width, plotH]
+  );
+  const axis = useMemo(
+    () =>
+      data.map((_, i) => (
+        <SvgText
+          key={i}
+          x={padX + slot * i + slot / 2}
+          y={height - 12}
+          fontSize={10}
+          fontFamily={FONT_BODY}
+          fill={MUTED}
+          textAnchor="middle"
+        >
+          {labels[i] || ''}
+        </SvgText>
+      )),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [labelKey, slot, height, data.length]
+  );
 
-      {data.map((raw, i) => {
-        const value = clampScore(raw);
-        const start = count > 1 ? (stagger * i) / (count - 1) : 0;
-        const bp = easeOutCubic(clamp01((p - start) / (1 - stagger)));
-        const h = (value / 100) * plotH * bp;
-        const x = padX + slot * i + (slot - barW) / 2;
-        const y = padTop + plotH - h;
-        return (
-          <G key={i}>
-            <Rect x={x} y={y} width={barW} height={Math.max(h, 0)} rx={Math.min(8, barW / 2)} fill="url(#aBarGrad)" />
-            {bp > 0.02 && (
+  return (
+    <Animated.View ref={ref} onLayout={onLayout} collapsable={false} style={entrance}>
+      <Svg width={width} height={height}>
+        <Defs>
+          <LinearGradient id="aBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#B42323" />
+            <Stop offset="1" stopColor="#7A0000" />
+          </LinearGradient>
+        </Defs>
+        {grid}
+        {axis}
+        {data.map((raw, i) => {
+          const value = clampScore(raw);
+          const start = count > 1 ? (stagger * i) / (count - 1) : 0;
+          const bp = easeOutCubic(clamp01((p - start) / (1 - stagger)));
+          const h = (value / 100) * plotH * bp;
+          const x = padX + slot * i + (slot - barW) / 2;
+          const y = padTop + plotH - h;
+          return (
+            <G key={i}>
+              <Rect x={x} y={y} width={barW} height={Math.max(h, 0)} rx={Math.min(8, barW / 2)} fill="url(#aBarGrad)" />
               <SvgText
                 x={x + barW / 2}
                 y={Math.max(14, y - 8)}
@@ -107,26 +140,16 @@ export const AnimatedBarChart = ({ data, labels, width, height }: BarProps) => {
                 fontWeight="700"
                 fontFamily={FONT_BODY}
                 fill={INK}
+                opacity={clamp01(bp * 2.5)}
                 textAnchor="middle"
               >
                 {Math.round(value * bp)}%
               </SvgText>
-            )}
-            <SvgText
-              x={x + barW / 2}
-              y={height - 12}
-              fontSize={10}
-              fontFamily={FONT_BODY}
-              fill={MUTED}
-              textAnchor="middle"
-            >
-              {labels[i] || ''}
-            </SvgText>
-          </G>
-        );
-      })}
-    </Svg>
-    </View>
+            </G>
+          );
+        })}
+      </Svg>
+    </Animated.View>
   );
 };
 
@@ -137,7 +160,7 @@ type LineProps = {
   labels: string[];
   width: number;
   height: number;
-  // Optional colours so the same chart fits both the maroon student screen
+  // Optional colours so the same chart fits the maroon student/admin screens
   // and the blue teacher screen.
   color?: string;
   ink?: string;
@@ -156,7 +179,8 @@ export const AnimatedLineChart = ({
   grid = '#EEE5E5',
 }: LineProps) => {
   const { ref, inView, onLayout } = useInView();
-  const p = useReveal(JSON.stringify(data), 1400, 150, inView);
+  const p = useReveal(JSON.stringify(data), 1700, 150, inView);
+  const entrance = useEntrance(inView);
   const areaId = `aLineArea${color.replace('#', '')}`;
   const clipId = `aLineClip${color.replace('#', '')}`;
   const padX = 22;
@@ -168,66 +192,86 @@ export const AnimatedLineChart = ({
   const slot = plotW / count;
   const baseY = padTop + plotH;
 
-  const points = data.map((raw, i) => {
-    const value = clampScore(raw);
-    return { x: padX + slot * i + slot / 2, y: padTop + (1 - value / 100) * plotH, value };
-  });
+  const points = useMemo(
+    () =>
+      data.map((raw, i) => {
+        const value = clampScore(raw);
+        return { x: padX + slot * i + slot / 2, y: padTop + (1 - value / 100) * plotH, value };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [JSON.stringify(data), slot, plotH]
+  );
 
-  // Smooth curve through the points (same look as the old bezier line).
-  let line = '';
-  points.forEach((pt, i) => {
-    if (i === 0) {
-      line = `M ${pt.x} ${pt.y}`;
-    } else {
-      const prev = points[i - 1];
-      const cx = (prev.x + pt.x) / 2;
-      line += ` C ${cx} ${prev.y} ${cx} ${pt.y} ${pt.x} ${pt.y}`;
-    }
-  });
-  const area =
-    points.length > 1
-      ? `${line} L ${points[points.length - 1].x} ${baseY} L ${points[0].x} ${baseY} Z`
-      : '';
+  const { line, area } = useMemo(() => {
+    // Smooth curve through the points.
+    let d = '';
+    points.forEach((pt, i) => {
+      if (i === 0) {
+        d = `M ${pt.x} ${pt.y}`;
+      } else {
+        const prev = points[i - 1];
+        const cx = (prev.x + pt.x) / 2;
+        d += ` C ${cx} ${prev.y} ${cx} ${pt.y} ${pt.x} ${pt.y}`;
+      }
+    });
+    const a =
+      points.length > 1 ? `${d} L ${points[points.length - 1].x} ${baseY} L ${points[0].x} ${baseY} Z` : '';
+    return { line: d, area: a };
+  }, [points, baseY]);
 
-  // The curve is revealed from left to right.
-  const revealX = padX + (plotW + 8) * p;
-
-  return (
-    <View ref={ref} onLayout={onLayout} collapsable={false}>
-    <Svg width={width} height={height}>
-      <Defs>
-        <LinearGradient id={areaId} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={color} stopOpacity={0.22} />
-          <Stop offset="1" stopColor={color} stopOpacity={0.02} />
-        </LinearGradient>
-        <ClipPath id={clipId}>
-          <Rect x={0} y={0} width={Math.max(revealX, 0)} height={height} />
-        </ClipPath>
-      </Defs>
-
-      {GRID.map((g) => {
+  const gridLines = useMemo(
+    () =>
+      GRID.map((g) => {
         const y = padTop + (1 - g / 100) * plotH;
         return <Line key={g} x1={padX} x2={width - padX} y1={y} y2={y} stroke={grid} strokeWidth={1} />;
-      })}
+      }),
+    [width, plotH, grid]
+  );
+  const labelKey = labels.join('|');
+  const axis = useMemo(
+    () =>
+      points.map((pt, i) => (
+        <SvgText key={i} x={pt.x} y={height - 12} fontSize={10} fontFamily={FONT_BODY} fill={muted} textAnchor="middle">
+          {shorten(labels[i] || '', 9)}
+        </SvgText>
+      )),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [points, labelKey, height, muted]
+  );
 
-      <G clipPath={`url(#${clipId})`}>
-        {!!area && <Path d={area} fill={`url(#${areaId})`} />}
-        {points.length > 1 && (
-          <Path d={line} fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-        )}
-      </G>
+  // The curve is revealed from left to right.
+  const revealX = padX + (plotW + 8) * easeInOutCubic(p);
 
-      {points.map((pt, i) => {
-        const appear = clamp01((revealX - pt.x) / 18);
-        return (
-          <G key={i}>
-            {appear > 0 && (
-              <>
-                <Circle cx={pt.x} cy={pt.y} r={7 * appear} fill="#FFFFFF" />
-                <Circle cx={pt.x} cy={pt.y} r={4.5 * appear} fill={color} />
-              </>
-            )}
-            {appear > 0.7 && (
+  return (
+    <Animated.View ref={ref} onLayout={onLayout} collapsable={false} style={entrance}>
+      <Svg width={width} height={height}>
+        <Defs>
+          <LinearGradient id={areaId} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color} stopOpacity={0.22} />
+            <Stop offset="1" stopColor={color} stopOpacity={0.02} />
+          </LinearGradient>
+          <ClipPath id={clipId}>
+            <Rect x={0} y={0} width={Math.max(revealX, 0)} height={height} />
+          </ClipPath>
+        </Defs>
+
+        {gridLines}
+        {axis}
+
+        <G clipPath={`url(#${clipId})`}>
+          {!!area && <Path d={area} fill={`url(#${areaId})`} />}
+          {points.length > 1 && (
+            <Path d={line} fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+          )}
+        </G>
+
+        {points.map((pt, i) => {
+          const appear = clamp01((revealX - pt.x) / 22);
+          if (appear <= 0) return null;
+          return (
+            <G key={i}>
+              <Circle cx={pt.x} cy={pt.y} r={7 * easeOutCubic(appear)} fill="#FFFFFF" />
+              <Circle cx={pt.x} cy={pt.y} r={4.5 * easeOutCubic(appear)} fill={color} />
               <SvgText
                 x={pt.x}
                 y={Math.max(14, pt.y - 14)}
@@ -235,19 +279,16 @@ export const AnimatedLineChart = ({
                 fontWeight="700"
                 fontFamily={FONT_BODY}
                 fill={ink}
+                opacity={clamp01((appear - 0.4) * 1.8)}
                 textAnchor="middle"
               >
                 {pt.value}%
               </SvgText>
-            )}
-            <SvgText x={pt.x} y={height - 12} fontSize={10} fontFamily={FONT_BODY} fill={muted} textAnchor="middle">
-              {shorten(labels[i] || '', 9)}
-            </SvgText>
-          </G>
-        );
-      })}
-    </Svg>
-    </View>
+            </G>
+          );
+        })}
+      </Svg>
+    </Animated.View>
   );
 };
 
@@ -266,7 +307,9 @@ type DonutProps = {
 
 export const AnimatedDonutChart = ({ data, size, centerValue, centerLabel, showNoDataLegend = false }: DonutProps) => {
   const { ref, inView, onLayout } = useInView();
-  const p = useReveal(JSON.stringify(data), 1200, 150, inView);
+  const p = useReveal(JSON.stringify(data), 1500, 150, inView);
+  const entrance = useEntrance(inView);
+  const e = easeOutCubic(p);
   const stroke = Math.round(size * 0.17);
   const radius = (size - stroke) / 2;
   const c = size / 2;
@@ -285,11 +328,11 @@ export const AnimatedDonutChart = ({ data, size, centerValue, centerLabel, showN
   const legend = data.filter((d) => showNoDataLegend || d.name !== 'No Data');
 
   return (
-    <View ref={ref} onLayout={onLayout} collapsable={false} style={styles.donutWrap}>
+    <Animated.View ref={ref} onLayout={onLayout} collapsable={false} style={[styles.donutWrap, entrance]}>
       <Svg width={size} height={size}>
         <Circle cx={c} cy={c} r={radius} stroke="#F3E9E9" strokeWidth={stroke} fill="none" />
         {slices.map((s) => {
-          const drawn = Math.max(s.length * p - gap, 0);
+          const drawn = Math.max(s.length * e - gap, 0);
           return (
             <Circle
               key={s.name}
@@ -300,7 +343,7 @@ export const AnimatedDonutChart = ({ data, size, centerValue, centerLabel, showN
               strokeWidth={stroke}
               fill="none"
               strokeDasharray={`${drawn} ${circumference}`}
-              strokeDashoffset={-(s.start * p)}
+              strokeDashoffset={-(s.start * e)}
               rotation="-90"
               origin={`${c}, ${c}`}
             />
@@ -315,7 +358,7 @@ export const AnimatedDonutChart = ({ data, size, centerValue, centerLabel, showN
           fill={INK}
           textAnchor="middle"
         >
-          {Math.round(centerValue * p)}
+          {Math.round(centerValue * e)}
         </SvgText>
         <SvgText
           x={c}
@@ -341,13 +384,13 @@ export const AnimatedDonutChart = ({ data, size, centerValue, centerLabel, showN
           ))}
         </View>
       )}
-    </View>
+    </Animated.View>
   );
 };
 
 // ───────────────────────────── Ring gauge ─────────────────────────────
 // One score (0-100) as a ring. Good for a short list of items, for example the
-// lowest performing topics: the ring sweeps and the number counts up.
+// lowest performing topics or the year levels: the ring sweeps and the number counts up.
 
 type GaugeProps = {
   value: number;
@@ -373,16 +416,18 @@ export const AnimatedRingGauge = ({
   muted = MUTED,
 }: GaugeProps) => {
   const { ref, inView, onLayout } = useInView();
-  const p = useReveal(String(value), 1100, 150, inView);
+  const p = useReveal(String(value), 1400, 150, inView);
+  const entrance = useEntrance(inView);
+  const e = easeOutCubic(p);
   const stroke = Math.round(size * 0.13);
   const radius = (size - stroke) / 2;
   const c = size / 2;
   const circumference = 2 * Math.PI * radius;
   const score = clampScore(value);
-  const drawn = circumference * (score / 100) * p;
+  const drawn = circumference * (score / 100) * e;
 
   return (
-    <View ref={ref} onLayout={onLayout} collapsable={false} style={[styles.gaugeWrap, { width }]}>
+    <Animated.View ref={ref} onLayout={onLayout} collapsable={false} style={[styles.gaugeWrap, { width }, entrance]}>
       <Svg width={size} height={size}>
         <Circle cx={c} cy={c} r={radius} stroke={track} strokeWidth={stroke} fill="none" />
         {drawn > 0.5 && (
@@ -408,13 +453,73 @@ export const AnimatedRingGauge = ({
           fill={ink}
           textAnchor="middle"
         >
-          {Math.round(score * p)}%
+          {Math.round(score * e)}%
         </SvgText>
       </Svg>
       <Text style={[styles.gaugeLabel, { color: ink }]} numberOfLines={2}>
         {label}
       </Text>
       {!!sublabel && <Text style={[styles.gaugeSub, { color: muted }]}>{sublabel}</Text>}
+    </Animated.View>
+  );
+};
+
+// ───────────────────────────── Growing bar ─────────────────────────────
+// A horizontal progress bar that fills from the left when it scrolls into view.
+// Uses the native driver (scale + shift), so it stays smooth while scrolling.
+
+export const GrowBar = ({
+  percent,
+  trackStyle,
+  fillStyle,
+}: {
+  percent: number | string;
+  trackStyle?: StyleProp<ViewStyle>;
+  fillStyle?: StyleProp<ViewStyle>;
+}) => {
+  const pct = clampScore(parseFloat(String(percent)));
+  const { ref, inView, onLayout } = useInView();
+  const [trackWidth, setTrackWidth] = useState(0);
+  const grow = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    grow.setValue(0);
+    if (!inView) return;
+    const run = Animated.timing(grow, {
+      toValue: 1,
+      duration: 1100,
+      delay: 120,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      useNativeDriver: true,
+    });
+    run.start();
+    return () => run.stop();
+  }, [pct, inView, grow]);
+
+  const barWidth = (trackWidth * pct) / 100;
+
+  return (
+    <View
+      ref={ref}
+      collapsable={false}
+      style={trackStyle}
+      onLayout={(event) => {
+        setTrackWidth(event.nativeEvent.layout.width);
+        onLayout();
+      }}
+    >
+      <Animated.View
+        style={[
+          fillStyle,
+          {
+            width: `${pct}%`,
+            transform: [
+              { translateX: grow.interpolate({ inputRange: [0, 1], outputRange: [-barWidth / 2, 0] }) },
+              { scaleX: grow },
+            ],
+          },
+        ]}
+      />
     </View>
   );
 };
