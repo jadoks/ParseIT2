@@ -80,64 +80,60 @@ function MenuContent({
   adminName: string;
   isMobileMenu?: boolean;
 }) {
-  const topItems = MENU_ITEMS.filter((item) => item.label !== "Logout");
-  const logoutItem = MENU_ITEMS.find((item) => item.label === "Logout");
-
   const firstLetter = adminName?.trim()?.charAt(0)?.toUpperCase() || "A";
 
   return (
     <View style={[styles.sidebar, isMobileMenu && styles.mobileSidebar]}>
-      <View>
-        <View style={styles.logoArea}>
-          <View style={styles.logoMini}>
-            <Text style={styles.logoMiniText}>{firstLetter}</Text>
-          </View>
-
-          <View style={styles.workspaceTextWrap}>
-            <Text style={styles.workspaceTitle}>{toTitleCase(adminName)}</Text>
-            <Text style={styles.workspaceSubtitle}>Admin Workspace</Text>
-          </View>
+      <View style={styles.logoArea}>
+        <View style={styles.logoMini}>
+          <Text style={styles.logoMiniText}>{firstLetter}</Text>
         </View>
 
-        <Text style={styles.panelLabel}>TOOLS</Text>
+        <View style={styles.workspaceTextWrap}>
+          <Text style={styles.workspaceTitle}>{toTitleCase(adminName)}</Text>
+          <Text style={styles.workspaceSubtitle}>Admin Workspace</Text>
+        </View>
+      </View>
 
-        {topItems.map((item) => {
-          const isActive = activeItem === item.label;
-          const iconColor = isActive ? "#8B0000" : "#667085";
+      <Text style={styles.panelLabel}>TOOLS</Text>
+      <View style={styles.divider} />
 
-          return (
+      {/* Every item (Logout included) lives in the same list, so they all
+          share the same layout, press behavior, and dividers. */}
+      {MENU_ITEMS.map((item) => {
+        const isLogout = item.label === "Logout";
+        const isActive = activeItem === item.label;
+        const iconColor = isLogout || isActive ? "#8B0000" : "#667085";
+
+        return (
+          <View key={item.label}>
             <TouchableOpacity
-              key={item.label}
               style={[styles.menuButton, isActive && styles.menuButtonActive]}
               onPress={() => onChange(item.label)}
-              activeOpacity={0.85}
+              activeOpacity={0.7}
             >
               <View style={styles.iconWrap}>{item.icon(iconColor)}</View>
 
-              <Text style={[styles.menuText, isActive && styles.menuTextActive]}>
+              <Text
+                style={[
+                  styles.menuText,
+                  (isActive || isLogout) && styles.menuTextActive,
+                ]}
+              >
                 {item.label}
               </Text>
 
               {isActive ? (
                 <View style={styles.activeDot} />
-              ) : (
+              ) : !isLogout ? (
                 <Ionicons name="chevron-forward" size={15} color="#98A2B3" />
-              )}
+              ) : null}
             </TouchableOpacity>
-          );
-        })}
-      </View>
 
-      {logoutItem && (
-        <TouchableOpacity
-          style={styles.logoutButton}
-          onPress={() => onChange(logoutItem.label)}
-          activeOpacity={0.85}
-        >
-          <View style={styles.iconWrap}>{logoutItem.icon("#8B0000")}</View>
-          <Text style={styles.logoutText}>Logout</Text>
-        </TouchableOpacity>
-      )}
+            <View style={styles.divider} />
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -223,21 +219,11 @@ export default function Sidebar({
 const styles = StyleSheet.create({
   sidebar: {
     width: 260,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 14,
-    paddingTop: 22,
+    backgroundColor: "transparent",
+    paddingHorizontal: 8,
+    paddingTop: 16,
     paddingBottom: 16,
-    margin: 16,
-    borderRadius: 24,
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: "#EBD4D4",
-
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
-    elevation: 8,
+    margin: 8,
   },
 
   mobileSidebar: {
@@ -298,18 +284,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 1,
-    marginBottom: 14,
+    marginBottom: 10,
     marginLeft: 4,
   },
 
   menuButton: {
-    minHeight: 54,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    marginBottom: 10,
+    minHeight: 52,
+    borderRadius: 12,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "transparent",
   },
 
   menuButtonActive: {
@@ -343,23 +328,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#8B0000",
   },
 
-  logoutButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 14,
-    height: 52,
-    borderRadius: 16,
-    backgroundColor: "#F8F0F0",
-    borderWidth: 1,
-    borderColor: "#E8CCCC",
-    marginTop: 12,
-    justifyContent: "center",
-  },
-
-  logoutText: {
-    color: "#8B0000",
-    fontSize: 15,
-    fontWeight: "700",
+  divider: {
+    height: 1,
+    backgroundColor: "#EBD4D4",
+    marginHorizontal: 4,
   },
 
   modalOverlay: {
