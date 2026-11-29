@@ -305,9 +305,12 @@ const Header: React.FC<HeaderProps> = ({
   const handleSearchChange = (text: string) => {
     setSearchQuery(text);
     
-    // 1. VIDEOS: Always pass through for existing youtube/search logic
+    // 1. VIDEOS: each new YouTube search uses up the (small, daily) YouTube quota,
+    // so DON'T search while the user is still typing. The search runs when they
+    // press Enter / tap the search icon (handleSearchSubmit below). Clearing the
+    // box goes straight back to the suggested videos, which are cached (free).
     if (activeScreen === 'videos') {
-      onSearchChange?.(text);
+      if (text.trim() === '') onSearchChange?.('');
       return;
     }
 
@@ -360,6 +363,16 @@ const Header: React.FC<HeaderProps> = ({
       });
       setSearchResults(filtered);
     }
+  };
+
+  // 👇 SUBMIT (Enter / search icon). Only the Videos screen needs it: it sends the
+  // finished search text to the parent so ONE YouTube search is made.
+  const handleSearchSubmit = () => {
+    if (activeScreen !== 'videos') return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) return; // ignore accidental one-letter searches
+    onSearchChange?.(trimmed);
+    Keyboard.dismiss();
   };
 
   // 👇 HANDLE QUICK ACTION CLICK
@@ -430,6 +443,7 @@ const Header: React.FC<HeaderProps> = ({
   ];
 
   const getSearchPlaceholder = () => {
+    if (activeScreen === 'videos') return isPhone ? 'Search videos' : 'Search Videos (press Enter)';
     if (isPhone) return 'Search';
 
     if (
@@ -444,7 +458,6 @@ const Header: React.FC<HeaderProps> = ({
       return 'Search features or games...';
     }
 
-    if (activeScreen === 'videos') return 'Search Videos';
   if (activeScreen === 'messenger') return 'Filter conversations (e.g. PC)';
   if (activeScreen === 'classes') return 'Search enrolled classes';
   if (activeScreen === 'assignments') return 'Search assignments';
@@ -734,6 +747,7 @@ const renderSearchResults = () => {
                     placeholderTextColor="#888"
                     value={searchQuery}
                     onChangeText={handleSearchChange}
+                    onSubmitEditing={handleSearchSubmit}
                     onFocus={() => setIsMobileSearchFocused(true)}
                     onBlur={() => setIsMobileSearchFocused(false)}
                     style={[
@@ -766,7 +780,11 @@ const renderSearchResults = () => {
                   style={{ padding: 8 }}
                   onPress={() => {
                     if (searchQuery.trim()) {
-                      Keyboard.dismiss();
+                      if (activeScreen === 'videos') {
+                        handleSearchSubmit();
+                      } else {
+                        Keyboard.dismiss();
+                      }
                     }
                   }}
                   activeOpacity={0.7}
@@ -894,6 +912,7 @@ const renderSearchResults = () => {
             placeholderTextColor="#65676B"
             value={searchQuery}
             onChangeText={handleSearchChange}
+            onSubmitEditing={handleSearchSubmit}
             style={[styles.searchInput, { fontSize: fontSizeSearch }]}
             returnKeyType="search"
           />
