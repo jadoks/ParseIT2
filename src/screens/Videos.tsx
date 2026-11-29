@@ -133,6 +133,7 @@ const Videos = ({
   const [filterFav, setFilterFav] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(''); // e.g. "Showing saved results..." when YouTube quota is limited
   const [activeQuery, setActiveQuery] = useState(DEFAULT_TECH_QUERY);
   
   const [playbackError, setPlaybackError] = useState(false);
@@ -199,10 +200,12 @@ const Videos = ({
       const url = new URL(`${apiBaseUrl}/youtube/videos`);
       if (trimmed) url.searchParams.set('q', trimmed);
       url.searchParams.set('maxResults', '12');
+      url.searchParams.set('rotate', String(queryRotationKey)); // next page of the cached results, no extra YouTube quota
 
       const response = await apiFetch(url.toString());
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || 'Failed to load videos.');
+      setNotice(typeof data?.notice === 'string' ? data.notice : '');
 
       const items = Array.isArray(data?.data) ? data.data : [];
       setVideos(items);
@@ -214,6 +217,7 @@ const Videos = ({
         setSelected(null);
       }
     } catch (err: any) {
+      setNotice('');
       setError(err?.message || 'Failed to load videos.');
       setVideos([]);
       setSelected(null);
@@ -691,6 +695,7 @@ const Videos = ({
           <Text style={styles.searchSummary} numberOfLines={2}>
             {loading ? 'Loading adaptive learning videos...' : `${searchSourceLabel}: ${displayQuery}`}
           </Text>
+          {!loading && notice ? <Text style={styles.searchSummary}>{notice}</Text> : null}
         </View>
         <TouchableOpacity style={styles.filterBtn} onPress={() => setFilterFav((f) => !f)}>
           <Text style={styles.filterBtnText}>{filterFav ? 'Favorites Only' : 'My Favorite'}</Text>

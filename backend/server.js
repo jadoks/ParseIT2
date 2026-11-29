@@ -25,6 +25,7 @@ import analyticsShared from "./analyticsShared.cjs";
 import { createAvatarThumbs } from "./avatarThumbs.js";
 // Global Gemini gate: concurrency cap, queue, shared 429 cooldown, cost log + daily budget (see aiGate.js)
 import { configureAIGate, recordAIUsage, runAI, setSpentToday, wrapGenAI } from "./aiGate.js";
+// Shared YouTube search cache + quota guard (see youtubeCache.js)
 import {
   getLiveStreamStats,
   hasLiveStream,
@@ -36,6 +37,7 @@ import {
   setLiveClassIds,
 } from "./liveEvents.js";
 import { createUserDataRoster, ROSTER_REJECTION_MESSAGE } from "./userDataRoster.js";
+import { createYouTubeCache } from "./youtubeCache.js";
 // Teacher program upload + admin-configurable sections (see teacherPrograms.js)
 import { DEFAULT_SECTION_CONFIG, registerTeacherProgramRoutes } from "./teacherPrograms.js";
 // BSIT prospectus + per-student curriculum progress (see prospectus.js)
@@ -16598,115 +16600,158 @@ app.get(
     }
   });
 
-  app.get("/youtube/videos", async (req, res) => {
+  // ── YouTube search: shared cache + quota guard ─────────────────────────
+  // The YouTube Data API only allows ~100 searches/day by default, so every
+  // search is cached for ALL users (see youtubeCache.js). A search fetches 50
+  // results once; each user's page of 12 (and "rotate") is sliced from that
+  // cached list for free.
+  const youtubeCache = createYouTubeCache({ db, FieldValue });
+  youtubeCache.seed();
+
+  async function loadYouTubeSearch({ query, order, pageToken, upstreamMax }) {
+    const searchParams = new URLSearchParams({
+      key: process.env.YOUTUBE_API_KEY,
+      part: "snippet",
+      type: "video",
+      maxResults: String(upstreamMax),
+      q: query,
+      safeSearch: "moderate",
+      videoEmbeddable: "true",
+      relevanceLanguage: "en",
+      order,
+    });
+    if (pageToken) searchParams.set("pageToken", pageToken);
+
+    const searchResponse = await fetch(`https://www.googleapis.com/youtube/v3/search?${searchParams.toString()}`);
+    const searchData = await searchResponse.json().catch(() => ({}));
+
+    if (!searchResponse.ok) {
+      const reason = String(searchData?.error?.errors?.[0]?.reason || "");
+      const err = new Error(searchData?.error?.message || "Failed to search YouTube videos.");
+      err.status = searchResponse.status;
+      err.quotaExceeded = /quota|rateLimit/i.test(reason) || (searchResponse.status === 403 && /quota/i.test(err.message));
+      throw err;
+    }
+
+    const ids = Array.isArray(searchData?.items)
+      ? searchData.items.map((item) => item?.id?.videoId).filter(Boolean)
+      : [];
+
+    let statsById = {};
+    if (ids.length) {
+      const videoParams = new URLSearchParams({
+        key: process.env.YOUTUBE_API_KEY,
+        part: "statistics,contentDetails,status",
+        id: ids.join(","),
+      });
+      const videoResponse = await fetch(`https://www.googleapis.com/youtube/v3/videos?${videoParams.toString()}`);
+      const videoData = await videoResponse.json().catch(() => ({}));
+      if (videoResponse.ok && Array.isArray(videoData?.items)) {
+        statsById = Object.fromEntries(videoData.items.map((item) => [item.id, item]));
+      }
+    }
+
+    const videos = (searchData?.items || [])
+      .map((item) => {
+        const videoId = item?.id?.videoId;
+        const snippet = item?.snippet || {};
+        const stats = statsById[videoId] || {};
+
+        // Filter out videos that block embedding (prevents Error 153)
+        if (stats?.status?.embeddable === false) return null;
+
+        const thumbnail =
+          snippet?.thumbnails?.high?.url ||
+          snippet?.thumbnails?.medium?.url ||
+          snippet?.thumbnails?.default?.url ||
+          `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+
+        return {
+          id: videoId,
+          title: snippet?.title || "Untitled video",
+          description: snippet?.description || "",
+          channel: snippet?.channelTitle || "YouTube",
+          publishedAt: snippet?.publishedAt || null,
+          uploadedAt: mapYouTubePublishedLabel(snippet?.publishedAt),
+          thumbnail,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          embedUrl: `https://www.youtube.com/embed/${videoId}?enablejsapi=1&origin=https://www.youtube.com`,
+          views: formatYouTubeViewCount(stats?.statistics?.viewCount),
+          viewCount: Number(stats?.statistics?.viewCount || 0),
+        };
+      })
+      .filter(Boolean);
+
+    return {
+      videos,
+      pageInfo: searchData?.pageInfo || null,
+      nextPageToken: searchData?.nextPageToken || null,
+      prevPageToken: searchData?.prevPageToken || null,
+    };
+  }
+
+  function getYouTubeVideosCached({ rawQuery = "", pageToken = "", userKey }) {
+    const query = buildYouTubeLearningQuery(rawQuery);
+    const order = rawQuery ? "relevance" : "viewCount";
+    const upstreamMax = pageToken ? 20 : 50;
+    const cacheKey = `${query.toLowerCase()}|${order}|${pageToken}|${upstreamMax}`;
+    return youtubeCache
+      .getOrLoad(cacheKey, () => loadYouTubeSearch({ query, order, pageToken, upstreamMax }), { userKey })
+      .then((result) => ({ ...result, query }));
+  }
+
+  // Warm the app's default query once after startup (a no-op if it's already cached).
+  if (process.env.YOUTUBE_API_KEY) {
+    setTimeout(() => {
+      getYouTubeVideosCached({ rawQuery: "educational video lesson explanation" }).catch(() => {});
+    }, 15_000);
+  }
+
+  app.get("/youtube/videos", requireAuth, async (req, res) => {
     try {
       if (!process.env.YOUTUBE_API_KEY) {
-        return res.status(500).json({
-          error: "YOUTUBE_API_KEY is not configured.",
-        });
+        return res.status(500).json({ error: "YOUTUBE_API_KEY is not configured." });
       }
 
       const rawQuery = typeof req.query.q === "string" ? req.query.q : "";
-      const query = buildYouTubeLearningQuery(rawQuery);
       const pageToken = typeof req.query.pageToken === "string" ? req.query.pageToken : "";
       const maxResults = Math.min(Math.max(Number(req.query.maxResults) || 12, 1), 20);
+      const rotate = Math.max(0, parseInt(String(req.query.rotate || "0"), 10) || 0);
 
-      const searchParams = new URLSearchParams({
-        key: process.env.YOUTUBE_API_KEY,
-        part: "snippet",
-        type: "video",
-        maxResults: String(maxResults),
-        q: query,
-        safeSearch: "moderate",
-        videoEmbeddable: "true",
-        relevanceLanguage: "en",
-        order: rawQuery ? "relevance" : "viewCount",
-      });
-
-      if (pageToken) {
-        searchParams.set("pageToken", pageToken);
-      }
-
-      const searchResponse = await fetch(`https://www.googleapis.com/youtube/v3/search?${searchParams.toString()}`);
-      const searchData = await searchResponse.json().catch(() => ({}));
-
-      if (!searchResponse.ok) {
-        return res.status(searchResponse.status).json({
-          error: searchData?.error?.message || "Failed to search YouTube videos.",
+      let result;
+      try {
+        result = await getYouTubeVideosCached({ rawQuery, pageToken, userKey: req.user?.uid });
+      } catch (error) {
+        console.error("YouTube videos fetch error:", error?.message || error);
+        return res.status(error?.status && error.status >= 400 ? error.status : 500).json({
+          error: error?.userMessage || error?.message || "Failed to load YouTube videos.",
         });
       }
 
-      const ids = Array.isArray(searchData?.items)
-        ? searchData.items
-            .map((item) => item?.id?.videoId)
-            .filter(Boolean)
-        : [];
-
-      let statsById = {};
-
-      if (ids.length) {
-        const videoParams = new URLSearchParams({
-          key: process.env.YOUTUBE_API_KEY,
-          part: "statistics,contentDetails,status", 
-          id: ids.join(","),
-        });
-
-        const videoResponse = await fetch(`https://www.googleapis.com/youtube/v3/videos?${videoParams.toString()}`);
-        const videoData = await videoResponse.json().catch(() => ({}));
-
-        if (videoResponse.ok && Array.isArray(videoData?.items)) {
-          statsById = Object.fromEntries(
-            videoData.items.map((item) => [item.id, item])
-          );
-        }
+      const all = result.value.videos || [];
+      let page = all;
+      if (!pageToken && all.length > maxResults) {
+        // Serve one page of the cached list; "rotate" moves to the next page (wraps around).
+        const start = (rotate * maxResults) % all.length;
+        page = all.slice(start, start + maxResults);
+        if (page.length < maxResults) page = page.concat(all.slice(0, maxResults - page.length));
       }
-
-      const videos = (searchData?.items || [])
-    .map((item) => {
-      const videoId = item?.id?.videoId;
-      const snippet = item?.snippet || {};
-      const stats = statsById[videoId] || {};
-
-      // 🚨 CRITICAL FIX: Filter out videos that block embedding (Prevents Error 153)
-      if (stats?.status?.embeddable === false) {
-        return null; 
-      }
-
-      const thumbnail =
-        snippet?.thumbnails?.high?.url ||
-        snippet?.thumbnails?.medium?.url ||
-        snippet?.thumbnails?.default?.url ||
-        `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
-
-      return {
-        id: videoId,
-        title: snippet?.title || "Untitled video",
-        description: snippet?.description || "",
-        channel: snippet?.channelTitle || "YouTube",
-        publishedAt: snippet?.publishedAt || null,
-        uploadedAt: mapYouTubePublishedLabel(snippet?.publishedAt),
-        thumbnail,
-        watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        embedUrl: `https://www.youtube.com/embed/${videoId}?enablejsapi=1&origin=https://www.youtube.com`,
-        views: formatYouTubeViewCount(stats?.statistics?.viewCount),
-        viewCount: Number(stats?.statistics?.viewCount || 0),
-      };
-    })
-    .filter(Boolean); // <--- ADD THIS to remove the nulls
 
       return res.json({
         success: true,
-        data: videos,
-        pageInfo: searchData?.pageInfo || null,
-        nextPageToken: searchData?.nextPageToken || null,
-        prevPageToken: searchData?.prevPageToken || null,
-        query,
+        data: page,
+        pageInfo: result.value.pageInfo,
+        nextPageToken: result.value.nextPageToken,
+        prevPageToken: result.value.prevPageToken,
+        query: result.query,
+        total: all.length,
+        cached: result.source !== "network",
+        stale: result.source === "stale",
+        notice: result.notice || null,
       });
     } catch (error) {
       console.error("YouTube videos fetch error:", error);
-      return res.status(500).json({
-        error: error.message || "Failed to load YouTube videos.",
-      });
+      return res.status(500).json({ error: error.message || "Failed to load YouTube videos." });
     }
   });
 
