@@ -96,10 +96,10 @@ function MenuContent({
       </View>
 
       <Text style={styles.panelLabel}>TOOLS</Text>
-      <View style={styles.divider} />
 
       {/* Every item (Logout included) lives in the same list, so they all
-          share the same layout, press behavior, and dividers. */}
+          share the same layout and press behavior. A single divider
+          separates Logout from the tools above it. */}
       {MENU_ITEMS.map((item) => {
         const isLogout = item.label === "Logout";
         const isActive = activeItem === item.label;
@@ -107,6 +107,7 @@ function MenuContent({
 
         return (
           <View key={item.label}>
+            {isLogout && <View style={styles.logoutDivider} />}
             <TouchableOpacity
               style={[styles.menuButton, isActive && styles.menuButtonActive]}
               onPress={() => onChange(item.label)}
@@ -129,8 +130,6 @@ function MenuContent({
                 <Ionicons name="chevron-forward" size={15} color="#98A2B3" />
               ) : null}
             </TouchableOpacity>
-
-            <View style={styles.divider} />
           </View>
         );
       })}
@@ -295,6 +294,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "transparent",
+    marginBottom: 4,
   },
 
   menuButtonActive: {
@@ -328,10 +328,12 @@ const styles = StyleSheet.create({
     backgroundColor: "#8B0000",
   },
 
-  divider: {
+  logoutDivider: {
     height: 1,
     backgroundColor: "#EBD4D4",
     marginHorizontal: 4,
+    marginTop: 8,
+    marginBottom: 8,
   },
 
   modalOverlay: {
