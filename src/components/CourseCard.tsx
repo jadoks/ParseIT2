@@ -1,5 +1,5 @@
 import { Image } from 'expo-image'; // instant caching + fade-in
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   StyleSheet,
@@ -140,7 +140,6 @@ const getInitials = (value?: string | null): string => {
 const CourseCard: React.FC<CourseCardProps> = ({
   course,
   onPress,
-  completedActivityScores = {},
     onLeaveCourse,
     isLeaving = false,
     containerWidth,
@@ -164,145 +163,6 @@ const CourseCard: React.FC<CourseCardProps> = ({
     ? getCachedBannerUrl(course.id, course.bannerStoragePath)
     : null;
   const [signedBannerUrl, setSignedBannerUrl] = useState<string | null>(initialCachedUrl);
-
-  const getScorePercent = (assignment: CourseCardAssignment) => {
-    if (
-      assignment.status !== 'graded' ||
-      assignment.points === undefined ||
-      assignment.maxPoints === undefined ||
-      assignment.maxPoints === 0
-    ) {
-      return null;
-    }
-
-    return Math.round((assignment.points / assignment.maxPoints) * 100);
-  };
-
-  const getRecommendationType = (
-    assignment: CourseCardAssignment
-  ): RecommendationType | null => {
-    const percent = getScorePercent(assignment);
-    if (percent === null) return null;
-    if (percent < 60) return 'review';
-    if (percent < 75) return 'practice';
-    return null;
-  };
-
-  const getRecommendationColor = (type: RecommendationType) => {
-    if (type === 'review') return '#8B0000';
-    if (type === 'practice') return '#F57C00';
-    return '#2E7D32';
-  };
-
-  const getRecommendationLabel = (type: RecommendationType) => {
-    if (type === 'review') return 'Review Activity';
-    if (type === 'practice') return 'Practice Quiz';
-    return 'Advanced Challenge';
-  };
-
-  const getRelatedMaterials = (assignment?: CourseCardAssignment | null) => {
-    if (!assignment?.materialIds?.length) return [];
-
-    return course.materials.filter((material) =>
-      assignment.materialIds?.includes(material.id)
-    );
-  };
-
-  const getRelatedMaterialTitle = (assignment?: CourseCardAssignment | null) => {
-    const relatedMaterials = getRelatedMaterials(assignment);
-
-    return (
-      relatedMaterials.map((material) => material.title).join(', ') ||
-      assignment?.topic ||
-      assignment?.title ||
-      'No related material yet'
-    );
-  };
-
-  const getCompletedActivityScorePercent = (assignment: CourseCardAssignment) => {
-    const activityScore = completedActivityScores[assignment.id];
-
-    if (!activityScore) return null;
-
-    if (Number.isFinite(Number(activityScore.scorePercent))) {
-      return Number(activityScore.scorePercent);
-    }
-
-    if (Number.isFinite(Number(activityScore.assessmentScorePercent))) {
-      return Number(activityScore.assessmentScorePercent);
-    }
-
-    if (Number.isFinite(Number(activityScore.activityScore?.percent))) {
-      return Number(activityScore.activityScore?.percent);
-    }
-
-    return null;
-  };
-
-  const hasMasteredGeneratedActivity = (assignment: CourseCardAssignment) => {
-    const activityScore = completedActivityScores[assignment.id];
-    const scorePercent = getCompletedActivityScorePercent(assignment);
-
-    return (
-      activityScore?.mastered === true ||
-      (!!activityScore?.completed && scorePercent !== null && scorePercent >= 75) ||
-      (activityScore?.status === 'completed' && scorePercent !== null && scorePercent >= 75)
-    );
-  };
-
-  const analytics = useMemo(() => {
-    const gradedAssignments = course.assignments.filter((a) => a.status === 'graded');
-
-    const averageScore =
-      gradedAssignments.length > 0
-        ? Math.round(
-            gradedAssignments.reduce((sum, item) => {
-              return sum + (getScorePercent(item) ?? 0);
-            }, 0) / gradedAssignments.length
-          )
-        : null;
-
-    const supportAssignments = gradedAssignments
-      .filter((assignment) => {
-        const score = getScorePercent(assignment);
-        const type = getRecommendationType(assignment);
-
-        return (
-          score !== null &&
-          score < 75 &&
-          (type === 'review' || type === 'practice') &&
-          assignment.materialIds?.length &&
-          !hasMasteredGeneratedActivity(assignment)
-        );
-      })
-      .sort((a, b) => {
-        const aScore = getScorePercent(a) ?? 999;
-        const bScore = getScorePercent(b) ?? 999;
-        return aScore - bScore;
-      });
-
-    const recommendedAssignment = supportAssignments[0] || null;
-    const recommendedRelatedMaterials = getRelatedMaterials(recommendedAssignment);
-    const recommendedRelatedMaterialTitle =
-      recommendedAssignment ? getRelatedMaterialTitle(recommendedAssignment) : null;
-
-    return {
-      recommendedAssignment,
-      recommendedRelatedMaterials,
-      recommendedRelatedMaterialTitle,
-      averageScore,
-      supportCount: supportAssignments.length,
-    };
-  }, [course, completedActivityScores]);
-
-  const recommendedRecommendation = analytics.recommendedAssignment
-    ? getRecommendationType(analytics.recommendedAssignment)
-    : null;
-
-
-  const topColor = recommendedRecommendation
-    ? getRecommendationColor(recommendedRecommendation)
-    : '#2E7D32';
 
   const horizontalPadding = 16;
   const gap = 16;
@@ -432,7 +292,7 @@ const CourseCard: React.FC<CourseCardProps> = ({
   return (
     <>
       <TouchableOpacity
-        style={[styles.card, { width: cardWidth, borderBottomColor: topColor }, isLeaving && styles.cardLeaving]}
+        style={[styles.card, { width: cardWidth, borderBottomColor: '#8B0000' }, isLeaving && styles.cardLeaving]}
         activeOpacity={0.92}
         disabled={isLeaving}
         onPress={() => {
@@ -482,63 +342,6 @@ const CourseCard: React.FC<CourseCardProps> = ({
             </View>
           </View>
 
-          <View style={styles.insightPanel}>
-          {analytics.recommendedAssignment ? (
-            <>
-              <View style={styles.metaBlock}>
-                <Text style={styles.metaLabel}>Recommended material</Text>
-                <Text style={styles.metaValue}>
-                  {analytics.recommendedRelatedMaterialTitle}
-                </Text>
-              </View>
-
-              {getScorePercent(analytics.recommendedAssignment) !== null && (
-                <Text style={styles.weakScoreText}>
-                  Based on assignment score: {getScorePercent(analytics.recommendedAssignment)}%
-                </Text>
-              )}
-            </>
-          ) : (
-            <View style={styles.metaBlock}>
-              <Text style={styles.metaLabel}>Learning status</Text>
-              <Text style={styles.metaValue}>No pending support activity</Text>
-            </View>
-          )}
-          </View>
-
-          <View style={styles.metaBlockRow}>
-            <View style={[styles.metaBlockHalf, styles.statTile]}>
-              <Text style={styles.metaLabel}>Average</Text>
-              <Text style={styles.metaValue}>
-                {analytics.averageScore !== null ? `${analytics.averageScore}%` : 'N/A'}
-              </Text>
-            </View>
-
-            <View style={[styles.metaBlockHalf, styles.statTile]}>
-              <Text style={styles.metaLabel}>Course Resources</Text>
-              <Text style={styles.metaValue}>{course.materials.length}</Text>
-            </View>
-          </View>
-
-          {analytics.recommendedAssignment && recommendedRecommendation ? (
-            <View
-              style={[
-                styles.supportBadge,
-                { backgroundColor: `${getRecommendationColor(recommendedRecommendation)}18` },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.supportBadgeText,
-                  { color: getRecommendationColor(recommendedRecommendation) },
-                ]}
-              >
-                {analytics.supportCount > 0
-                  ? `${analytics.supportCount} support activit${analytics.supportCount > 1 ? 'ies' : 'y'} available`
-                  : getRecommendationLabel(recommendedRecommendation)}
-              </Text>
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.cardFooter}>

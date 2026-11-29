@@ -438,7 +438,6 @@ function AcademicTrendChart({
   // Available width = container - SectionCard (padding + border) - trendChartShell (padding + border)
   // Desktop: (20*2 + 2) + (12*2 + 2) = 68   |   Compact/mobile: (16*2 + 2) + (12*2 + 2) = 60
   const availableWidth = Math.max(200, width - (isSmall ? 60 : 68));
-  const chartWidth = availableWidth;
   
   const chartHeight = isSmall ? 250 : 280;
   
@@ -448,6 +447,14 @@ function AcademicTrendChart({
   const paddingTop = 26;
   const paddingBottom = isSmall ? 40 : 54;
   
+  // Every point needs some room. When there are more points than fit in the card, the chart
+  // grows wider than the card and scrolls sideways instead of being squeezed together.
+  const pointCount = data.filter((item) => Number.isFinite(item.average) && item.count > 0).length;
+  const minPointSpacing = isVerySmall ? 60 : isSmall ? 68 : 76;
+  const minChartWidth = paddingLeft + paddingRight + Math.max(0, pointCount - 1) * minPointSpacing;
+  const chartWidth = Math.max(availableWidth, minChartWidth);
+  const isScrollable = chartWidth > availableWidth + 1;
+
   const graphWidth = Math.max(0, chartWidth - paddingLeft - paddingRight);
   const graphHeight = Math.max(0, chartHeight - paddingTop - paddingBottom);
 
@@ -565,6 +572,13 @@ function AcademicTrendChart({
       </View>
 
       <View ref={chartRef} onLayout={onChartLayout} collapsable={false} style={styles.trendChartScrollGuard}>
+        <ScrollView
+          horizontal
+          scrollEnabled={isScrollable}
+          showsHorizontalScrollIndicator={isScrollable}
+          nestedScrollEnabled
+          style={{ width: availableWidth, maxWidth: "100%" }}
+        >
         <Svg width={chartWidth} height={chartHeight}>
           <Defs>
             <LinearGradient id="adminTrendArea" x1="0" y1="0" x2="0" y2="1">
@@ -642,7 +656,9 @@ function AcademicTrendChart({
 
           {points.map((point, index) => {
             // Show fewer labels on very small screens to prevent text overlap
-            const showLabel = isVerySmall
+            const showLabel = isScrollable
+              ? true // every point has room when the chart scrolls
+              : isVerySmall
               ? index === 0 || index === points.length - 1
               : isSmall
               ? index === 0 ||
@@ -684,13 +700,17 @@ function AcademicTrendChart({
                     fill="#7A4A4A"
                     textAnchor="middle"
                   >
-                    {point.label}
+                    {isScrollable && point.label.length > 11 ? `${point.label.slice(0, 10)}…` : point.label}
                   </SvgText>
                 ) : null}
               </React.Fragment>
             );
           })}
         </Svg>
+        </ScrollView>
+        {isScrollable ? (
+          <Text style={styles.trendScrollHint}>Swipe sideways to see all {pointCount} assignments</Text>
+        ) : null}
       </View>
     </View>
   );
@@ -1691,6 +1711,7 @@ const styles = StyleSheet.create({
   trendChartTitle: { fontSize: 14, fontWeight: "900", color: "#2B1111" },
   trendChartSubtitle: { fontSize: 11, color: "#8A6F6F" },
   trendChartScrollGuard: { alignItems: "center", justifyContent: "center" },
+  trendScrollHint: { marginTop: 8, fontSize: 11.5, fontWeight: "600", color: "#8A6F6F" },
   trendDeltaPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, flexShrink: 0 }, // Prevents pill from squishing
   trendDeltaPositive: { backgroundColor: "#DCFCE7" },
   trendDeltaNegative: { backgroundColor: "#FEE2E2" },
