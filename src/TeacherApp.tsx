@@ -113,10 +113,10 @@ type TeacherClassAnnouncement = Announcement & {
 const ANNOUNCEMENT_REFRESH_MS = 20 * 1000;
 
 const ANNOUNCEMENT_BANNERS: Record<number, any> = {
-  1: require('../assets/images/Banner1.png'),
-  2: require('../assets/images/Banner2.png'),
-  3: require('../assets/images/Banner3.png'),
-  4: require('../assets/images/Banner4.png'),
+  1: require('../assets/announcement/Banner1.png'),
+  2: require('../assets/announcement/Banner2.png'),
+  3: require('../assets/announcement/Banner3.png'),
+  4: require('../assets/announcement/Banner4.png'),
 };
 
 const isAppScreen = (screen: string): screen is AppScreenType => {
