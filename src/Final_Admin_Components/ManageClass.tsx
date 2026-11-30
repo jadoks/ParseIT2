@@ -845,6 +845,10 @@ export default function ManageClass({
               placeholder="Search class, section, semester, or instructor"
               placeholderTextColor="#C2ABAB"
               style={styles.searchInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              spellCheck={false}
             />
           </View>
         </View>
@@ -1552,7 +1556,9 @@ const styles = StyleSheet.create({
     height: 50, borderRadius: 14, borderWidth: 1, borderColor: "#EFE3E3",
     backgroundColor: "#FFFFFF", paddingHorizontal: 16, flexDirection: "row", alignItems: "center",
   },
-  searchInput: { flex: 1, marginLeft: 10, height: "80%", fontSize: 14, color: "#2B1111", fontWeight: "500" },
+  searchInput: { flex: 1, marginLeft: 10, height: "80%", fontSize: 14, color: "#2B1111", fontWeight: "500",
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : null),
+  },
   primaryActionButton: {
     height: 50, minWidth: 140, paddingHorizontal: 20, borderRadius: 14,
     backgroundColor: "#8B0000", alignItems: "center", justifyContent: "center", flexDirection: "row",

@@ -597,6 +597,10 @@ useEffect(() => {
               placeholder="Search student ID, name, birthday, or email"
               placeholderTextColor="#C2ABAB"
               style={styles.searchInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              spellCheck={false}
             />
           </View>
         </View>
@@ -1061,6 +1065,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: "#2B1111",
     fontWeight: "500",
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : null),
   },
 
   primaryActionButton: {
