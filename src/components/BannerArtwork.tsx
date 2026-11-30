@@ -18,10 +18,10 @@ export const resolveBannerKey = (item: any): number => {
   const key = Number(item?.bannerKey);
   if (BANNER_THEMES.some((theme) => theme.id === key)) return key;
   const legacy = [
-    require('../../assets/images/Banner1.png'),
-    require('../../assets/images/Banner2.png'),
-    require('../../assets/images/Banner3.png'),
-    require('../../assets/images/Banner4.png'),
+    require('../../assets/announcement/Banner1.png'),
+    require('../../assets/announcement/Banner2.png'),
+    require('../../assets/announcement/Banner3.png'),
+    require('../../assets/announcement/Banner4.png'),
   ];
   const found = legacy.indexOf(item?.bannerImage);
   return found === -1 ? DEFAULT_KEY : found + 1;
