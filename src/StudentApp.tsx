@@ -5,6 +5,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Image,
   Modal,
@@ -361,6 +362,9 @@ const mapSubmissionToFile = (submission: any): AssignmentFileUpload[] => {
 
   return items;
 };
+
+// How often Home re-checks for new announcements.
+const ANNOUNCEMENT_REFRESH_MS = 20 * 1000;
 
 const ANNOUNCEMENT_BANNERS: Record<number, any> = {
   1: require('../assets/images/Banner1.png'),
@@ -1057,7 +1061,7 @@ const refreshAssignmentCourseContent = useCallback(async () => {
        const active = rawAnnouncements.filter((item: any) => isAnnouncementActive(item?.expiresAt));
        const uniqueMap = new Map<string, any>();
        active.forEach((item: any) => { 
-         const key = `${item.title}-${item.message}-${item.expiresAt}-${item.bannerKey}`; 
+         const key = `${item.title}-${item.message}-${JSON.stringify(item.expiresAt)}-${item.bannerKey}`; 
          if (!uniqueMap.has(key)) uniqueMap.set(key, item); 
        });
        const mappedAnnouncements: StudentClassAnnouncement[] = Array.from(uniqueMap.values()).map((item: any) => {
@@ -2056,6 +2060,29 @@ const refreshAssignmentCourseContent = useCallback(async () => {
       void loadCommunityPosts();
     }
   }, [isCommunityVisible, loadCommunityPosts]);
+
+  // Backup for the live "announcements" signal: while Home is on screen, re-check when
+  // Home opens, when the app comes back to the front, and every 20s. The ref always
+  // holds the newest loader, so the timer never works with an outdated class list.
+  const refreshAnnouncementsRef = useRef<() => void>(() => {});
+  refreshAnnouncementsRef.current = () => {
+    void loadStudentAnnouncements(joinedCourses, { silent: true });
+  };
+  useEffect(() => {
+    if (activeScreen !== 'home') return;
+    const refresh = () => refreshAnnouncementsRef.current();
+    refresh();
+    const intervalId = setInterval(() => {
+      if (AppState.currentState === 'active') refresh();
+    }, ANNOUNCEMENT_REFRESH_MS);
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      clearInterval(intervalId);
+      appStateSub.remove();
+    };
+  }, [activeScreen, joinedCourses.length]);
 
   // 🔥 LIVE UPDATES (Server-Sent Events) — one open stream replaces the 8s/20s pollers.
   // The server only says "something changed"; each handler simply re-runs the loader
