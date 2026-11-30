@@ -167,22 +167,31 @@ function RosterCard({
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [showAllIssues, setShowAllIssues] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"all" | "registered" | "pending">("all");
 
   const query = search.trim().toLowerCase();
+  // Registered / Not registered filter, applied before the search.
+  const byStatus =
+    statusFilter === "registered"
+      ? records.filter((r) => r.registered)
+      : statusFilter === "pending"
+      ? records.filter((r) => !r.registered)
+      : records;
   const filtered = query
-    ? records.filter(
+    ? byStatus.filter(
         (r) =>
           r.userId.toLowerCase().includes(query) ||
           `${r.firstName} ${r.lastName}`.toLowerCase().includes(query) ||
           `${r.lastName} ${r.firstName}`.toLowerCase().includes(query)
       )
-    : records;
+    : byStatus;
   const visible = filtered.slice(0, visibleCount);
   const registeredCount = records.filter((r) => r.registered).length;
+  const pendingCount = records.length - registeredCount;
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [query]);
+  }, [query, statusFilter]);
 
   useEffect(() => {
     setShowAllIssues(false);
@@ -299,6 +308,33 @@ function RosterCard({
         )}
       </View>
 
+      {!loading && records.length > 0 && (
+        <View style={styles.filterRow}>
+          {(
+            [
+              ["all", "All", records.length],
+              ["registered", "Registered", registeredCount],
+              ["pending", "Not registered", pendingCount],
+            ] as const
+          ).map(([key, label, count]) => {
+            const active = statusFilter === key;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setStatusFilter(key)}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{label}</Text>
+                <Text style={[styles.filterChipCount, active && styles.filterChipCountActive]}>{count}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.emptyBox}>
           <ActivityIndicator color="#8B0000" />
@@ -314,7 +350,13 @@ function RosterCard({
         </View>
       ) : filtered.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyText}>No match for "{search.trim()}".</Text>
+          <Text style={styles.emptyText}>
+            {query
+              ? `No match for "${search.trim()}".`
+              : statusFilter === "pending"
+              ? "Everyone on this list has registered."
+              : "Nobody on this list has registered yet."}
+          </Text>
         </View>
       ) : (
         <View>
@@ -384,6 +426,11 @@ function RosterCard({
 export default function ManageUserData({ width, apiBaseUrl }: Props) {
   const isMobile = width < 768;
   const isWide = width >= 1000;
+
+  // One list at a time: Students | Teachers. Both stay mounted, so each keeps its own search
+  // text, "show more" position and last upload result when you switch back and forth.
+  const [activeTab, setActiveTab] = useState<RosterType>("students");
+  const [showGuide, setShowGuide] = useState(false);
 
   const [config, setConfig] = useState<UploadConfig>(DEFAULT_CONFIG);
   const [records, setRecords] = useState<Record<RosterType, RosterRecord[]>>({
@@ -761,55 +808,106 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
             {typesLabel}, up to {maxSizeLabel}
           </Text>
         </View>
-        <View style={styles.ruleRow}>
-          <Ionicons name="shield-checkmark-outline" size={18} color="#8B0000" />
-          <Text style={styles.ruleText}>
-            <Text style={styles.ruleStrong}>At sign-up: </Text>
-            the User ID, name, and birthday must match the list, or the account is not created.
-          </Text>
-        </View>
-        <View style={styles.ruleRow}>
-          <Ionicons name="bulb-outline" size={18} color="#8B0000" />
-          <Text style={styles.ruleText}>
-            Excel or CSV files are read most reliably. PDF and Word files work best when the list
-            is a table.
-          </Text>
-        </View>
+        {showGuide && (
+          <>
+            <View style={styles.ruleRow}>
+              <Ionicons name="shield-checkmark-outline" size={18} color="#8B0000" />
+              <Text style={styles.ruleText}>
+                <Text style={styles.ruleStrong}>At sign-up: </Text>
+                the User ID, name, and birthday must match the list, or the account is not created.
+              </Text>
+            </View>
+            <View style={styles.ruleRow}>
+              <Ionicons name="bulb-outline" size={18} color="#8B0000" />
+              <Text style={styles.ruleText}>
+                Excel or CSV files are read most reliably. PDF and Word files work best when the list
+                is a table.
+              </Text>
+            </View>
+          </>
+        )}
+        <TouchableOpacity
+          style={styles.guideToggle}
+          onPress={() => setShowGuide((v) => !v)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showGuide }}
+        >
+          <Text style={styles.guideToggleText}>{showGuide ? "Show less" : "More tips"}</Text>
+          <Ionicons name={showGuide ? "chevron-up" : "chevron-down"} size={15} color="#8B0000" />
+        </TouchableOpacity>
       </View>
 
-      <View style={[styles.cardsRow, isWide && styles.cardsRowWide]}>
-        <RosterCard
-          type="students"
-          title="Students"
-          singular="student"
-          addLabel="Add Student Data"
-          icon="school-outline"
-          records={records.students}
-          loading={loading}
-          isUploading={uploading === "students"}
-          uploadLocked={uploading !== null}
-          result={results.students}
-          isWide={isWide}
-          highlightIds={justRegistered}
-          onAdd={() => handleAdd("students")}
-          onDelete={(record) => setDeleteTarget({ type: "students", record })}
-        />
-        <RosterCard
-          type="teachers"
-          title="Teachers"
-          singular="teacher"
-          addLabel="Add Teacher Data"
-          icon="person-outline"
-          records={records.teachers}
-          loading={loading}
-          isUploading={uploading === "teachers"}
-          uploadLocked={uploading !== null}
-          result={results.teachers}
-          isWide={isWide}
-          highlightIds={justRegistered}
-          onAdd={() => handleAdd("teachers")}
-          onDelete={(record) => setDeleteTarget({ type: "teachers", record })}
-        />
+      <View style={[styles.tabBar, isMobile && styles.tabBarMobile]} accessibilityRole="tablist">
+        {(
+          [
+            ["students", "Students", "school-outline"],
+            ["teachers", "Teachers", "person-outline"],
+          ] as const
+        ).map(([key, label, icon]) => {
+          const active = activeTab === key;
+          return (
+            <TouchableOpacity
+              key={key}
+              style={[styles.tabItem, isMobile && styles.tabItemMobile, active && styles.tabItemActive]}
+              onPress={() => setActiveTab(key)}
+              activeOpacity={0.85}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+            >
+              <Ionicons name={icon} size={17} color={active ? "#FFFFFF" : "#7A4A4A"} />
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+              {uploading === key ? (
+                <ActivityIndicator size="small" color={active ? "#FFFFFF" : "#8B0000"} />
+              ) : (
+                <View style={[styles.tabCount, active && styles.tabCountActive]}>
+                  <Text style={[styles.tabCountText, active && styles.tabCountTextActive]}>
+                    {loading ? "…" : records[key].length}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <View style={styles.panelWrap}>
+        <View style={activeTab === "students" ? undefined : styles.hiddenPanel}>
+          <RosterCard
+            type="students"
+            title="Students"
+            singular="student"
+            addLabel="Add Student Data"
+            icon="school-outline"
+            records={records.students}
+            loading={loading}
+            isUploading={uploading === "students"}
+            uploadLocked={uploading !== null}
+            result={results.students}
+            isWide={false}
+            highlightIds={justRegistered}
+            onAdd={() => handleAdd("students")}
+            onDelete={(record) => setDeleteTarget({ type: "students", record })}
+          />
+        </View>
+        <View style={activeTab === "teachers" ? undefined : styles.hiddenPanel}>
+          <RosterCard
+            type="teachers"
+            title="Teachers"
+            singular="teacher"
+            addLabel="Add Teacher Data"
+            icon="person-outline"
+            records={records.teachers}
+            loading={loading}
+            isUploading={uploading === "teachers"}
+            uploadLocked={uploading !== null}
+            result={results.teachers}
+            isWide={false}
+            highlightIds={justRegistered}
+            onAdd={() => handleAdd("teachers")}
+            onDelete={(record) => setDeleteTarget({ type: "teachers", record })}
+          />
+        </View>
       </View>
 
       <Modal
@@ -962,6 +1060,68 @@ const styles = StyleSheet.create({
     padding: 20,
     marginBottom: 20,
   },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
+  filterChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: "#FAF5F5",
+    borderWidth: 1,
+    borderColor: "#EBD4D4",
+  },
+  filterChipActive: { backgroundColor: "#8B0000", borderColor: "#8B0000" },
+  filterChipText: { fontSize: 13, fontWeight: "700", color: "#7A4A4A" },
+  filterChipTextActive: { color: "#FFFFFF" },
+  filterChipCount: { fontSize: 12, fontWeight: "800", color: "#8B0000" },
+  filterChipCountActive: { color: "rgba(255,255,255,0.85)" },
+  tabBar: {
+    flexDirection: "row",
+    alignSelf: "flex-start",
+    backgroundColor: "#F3E9E9",
+    borderRadius: 16,
+    padding: 4,
+    gap: 4,
+    marginBottom: 16,
+  },
+  tabBarMobile: { alignSelf: "stretch" },
+  tabItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  tabItemMobile: { flex: 1, justifyContent: "center", paddingHorizontal: 10 },
+  tabItemActive: { backgroundColor: "#8B0000" },
+  tabText: { fontSize: 14, fontWeight: "700", color: "#7A4A4A" },
+  tabTextActive: { color: "#FFFFFF" },
+  tabCount: {
+    minWidth: 24,
+    height: 22,
+    paddingHorizontal: 7,
+    borderRadius: 11,
+    backgroundColor: "rgba(139,0,0,0.10)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabCountActive: { backgroundColor: "rgba(255,255,255,0.22)" },
+  tabCountText: { fontSize: 12, fontWeight: "800", color: "#8B0000" },
+  tabCountTextActive: { color: "#FFFFFF" },
+  panelWrap: { width: "100%", maxWidth: 960 },
+  hiddenPanel: { display: "none" },
+  guideToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    marginTop: 6,
+    paddingVertical: 4,
+  },
+  guideToggleText: { fontSize: 13, fontWeight: "700", color: "#8B0000" },
   cardWide: {
     flex: 1,
     marginHorizontal: 10,
