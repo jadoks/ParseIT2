@@ -843,19 +843,32 @@ export default function GeminiFloatingModal({
 
             {/* ✅ Daily Usage Indicator */}
             {usageLoaded && (
-              <View style={styles.usageBar}>
-                <View style={styles.usageChip}>
-                  <MaterialCommunityIcons name="message-text-outline" size={12} color="#8B0000" />
-                  <Text style={styles.usageChipText}>Chats {remainingChatPrompts}/{DAILY_CHAT_LIMIT}</Text>
-                </View>
-                <View style={styles.usageChip}>
-                  <MaterialCommunityIcons name="auto-fix" size={12} color="#8B0000" />
-                  <Text style={styles.usageChipText}>Generations {remainingGenerations}/{DAILY_GENERATION_LIMIT}</Text>
-                </View>
-                <View style={styles.usageChip}>
-                  <MaterialCommunityIcons name="paperclip" size={12} color="#8B0000" />
-                  <Text style={styles.usageChipText}>Uploads {remainingUploads}/{DAILY_UPLOAD_LIMIT}</Text>
-                </View>
+              <View style={[styles.usageBar, isMobile && styles.usageBarMobile]}>
+                {[
+                  { icon: "message-text-outline", label: "Chats", left: remainingChatPrompts, limit: DAILY_CHAT_LIMIT },
+                  { icon: "auto-fix", label: "Generations", left: remainingGenerations, limit: DAILY_GENERATION_LIMIT },
+                  { icon: "paperclip", label: "Uploads", left: remainingUploads, limit: DAILY_UPLOAD_LIMIT },
+                ].map((item) =>
+                  isMobile ? (
+                    // Small screens: three equal columns, count on top and label below.
+                    <View key={item.label} style={[styles.usageChip, styles.usageChipMobile]}>
+                      <View style={styles.usageCountRow}>
+                        <MaterialCommunityIcons name={item.icon} size={12} color="#8B0000" />
+                        <Text style={styles.usageChipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                          {item.left}/{item.limit}
+                        </Text>
+                      </View>
+                      <Text style={styles.usageChipLabel} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>
+                        {item.label}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View key={item.label} style={styles.usageChip}>
+                      <MaterialCommunityIcons name={item.icon} size={12} color="#8B0000" />
+                      <Text style={styles.usageChipText}>{item.label} {item.left}/{item.limit}</Text>
+                    </View>
+                  )
+                )}
               </View>
             )}
 
@@ -1067,6 +1080,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
   },
+  usageBarMobile: { marginHorizontal: 12, flexWrap: "nowrap" },
+  usageChipMobile: { flex: 1, minWidth: 0, flexDirection: "column", gap: 1, paddingHorizontal: 4, borderRadius: 12 },
+  usageCountRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  usageChipLabel: { fontFamily: FONT_BODY, fontSize: 10, fontWeight: "600", color: "#8A6F6F", textAlign: "center" },
   usageChip: {
     flexDirection: "row",
     alignItems: "center",

@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import Svg, { Circle, ClipPath, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 import {
   AnimatedDonutChart,
   AnimatedRingGauge,
@@ -523,12 +523,33 @@ function AcademicTrendChart({
     y: yForValue(item.average),
   }));
 
-  const pathData = points
+  const baselineY = chartHeight - paddingBottom;
+  const revealX = paddingLeft + (graphWidth + 8) * easeInOutCubic(reveal);
+
+  // Draw the line only up to revealX (no ClipPath: native Android often never
+  // redraws an animated clip, which left the line invisible).
+  const drawn: { x: number; y: number }[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    if (point.x <= revealX) {
+      drawn.push(point);
+      continue;
+    }
+    const prev = points[i - 1];
+    if (prev) {
+      const fraction = (revealX - prev.x) / (point.x - prev.x);
+      drawn.push({ x: revealX, y: prev.y + (point.y - prev.y) * fraction });
+    }
+    break;
+  }
+
+  const pathData = drawn
     .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
     .join(" ");
-  const baselineY = chartHeight - paddingBottom;
-  const areaData = `${pathData} L ${points[points.length - 1].x} ${baselineY} L ${points[0].x} ${baselineY} Z`;
-  const revealX = paddingLeft + (graphWidth + 8) * easeInOutCubic(reveal);
+  const areaData =
+    drawn.length > 1
+      ? `${pathData} L ${drawn[drawn.length - 1].x} ${baselineY} L ${drawn[0].x} ${baselineY} Z`
+      : "";
 
   const guideValues = [
     maxValue,
@@ -585,9 +606,6 @@ function AcademicTrendChart({
               <Stop offset="0" stopColor="#8B0000" stopOpacity={0.2} />
               <Stop offset="1" stopColor="#8B0000" stopOpacity={0.02} />
             </LinearGradient>
-            <ClipPath id="adminTrendClip">
-              <Rect x={0} y={0} width={Math.max(revealX, 0)} height={chartHeight} />
-            </ClipPath>
           </Defs>
           <Rect
             x={0}
@@ -642,17 +660,19 @@ function AcademicTrendChart({
             strokeWidth={1}
           />
 
-          <G clipPath="url(#adminTrendClip)">
-            <Path d={areaData} fill="url(#adminTrendArea)" />
-            <Path
-              d={pathData}
-              fill="none"
-              stroke="#8B0000"
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </G>
+          {drawn.length > 1 ? (
+            <>
+              <Path d={areaData} fill="url(#adminTrendArea)" />
+              <Path
+                d={pathData}
+                fill="none"
+                stroke="#8B0000"
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </>
+          ) : null}
 
           {points.map((point, index) => {
             // Show fewer labels on very small screens to prevent text overlap

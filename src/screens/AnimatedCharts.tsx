@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Svg, {
   Circle,
-  ClipPath,
   Defs,
   G,
   Line,
@@ -155,6 +154,53 @@ export const AnimatedBarChart = ({ data, labels, width, height }: BarProps) => {
 
 // ───────────────────────────── Line chart ─────────────────────────────
 
+// Smooth curve through the points, cut off at endX. The segment that crosses endX is
+// split there, so the partly drawn line follows exactly the same curve as the full one.
+function buildCurve(points: { x: number; y: number }[], endX: number, baseY: number) {
+  if (points.length < 2 || endX <= points[0].x) return { line: '', area: '' };
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  let line = `M ${points[0].x} ${points[0].y}`;
+  let lastX = points[0].x;
+
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const mid = (a.x + b.x) / 2;
+    if (b.x <= endX) {
+      line += ` C ${mid} ${a.y} ${mid} ${b.y} ${b.x} ${b.y}`;
+      lastX = b.x;
+      continue;
+    }
+    // Find the curve position t whose x equals endX (x only increases, so bisect).
+    let low = 0;
+    let high = 1;
+    for (let k = 0; k < 20; k++) {
+      const t = (low + high) / 2;
+      const u = 1 - t;
+      const x = u * u * u * a.x + 3 * u * t * mid + t * t * t * b.x;
+      if (x < endX) low = t;
+      else high = t;
+    }
+    // De Casteljau split: keep the part of the segment from 0 to t.
+    const t = low;
+    const x1 = mix(a.x, mid, t);
+    const x12 = mix(mid, mid, t);
+    const x23 = mix(mid, b.x, t);
+    const x012 = mix(x1, x12, t);
+    const x = mix(x012, mix(x12, x23, t), t);
+    const y1 = mix(a.y, a.y, t);
+    const y12 = mix(a.y, b.y, t);
+    const y23 = mix(b.y, b.y, t);
+    const y012 = mix(y1, y12, t);
+    const y = mix(y012, mix(y12, y23, t), t);
+    line += ` C ${x1} ${y1} ${x012} ${y012} ${x} ${y}`;
+    lastX = x;
+    break;
+  }
+
+  return { line, area: `${line} L ${lastX} ${baseY} L ${points[0].x} ${baseY} Z` };
+}
+
 type LineProps = {
   data: number[];
   labels: string[];
@@ -182,7 +228,6 @@ export const AnimatedLineChart = ({
   const p = useReveal(JSON.stringify(data), 1700, 150, inView);
   const entrance = useEntrance(inView);
   const areaId = `aLineArea${color.replace('#', '')}`;
-  const clipId = `aLineClip${color.replace('#', '')}`;
   const padX = 22;
   const padTop = 28;
   const padBottom = 34;
@@ -201,23 +246,6 @@ export const AnimatedLineChart = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(data), slot, plotH]
   );
-
-  const { line, area } = useMemo(() => {
-    // Smooth curve through the points.
-    let d = '';
-    points.forEach((pt, i) => {
-      if (i === 0) {
-        d = `M ${pt.x} ${pt.y}`;
-      } else {
-        const prev = points[i - 1];
-        const cx = (prev.x + pt.x) / 2;
-        d += ` C ${cx} ${prev.y} ${cx} ${pt.y} ${pt.x} ${pt.y}`;
-      }
-    });
-    const a =
-      points.length > 1 ? `${d} L ${points[points.length - 1].x} ${baseY} L ${points[0].x} ${baseY} Z` : '';
-    return { line: d, area: a };
-  }, [points, baseY]);
 
   const gridLines = useMemo(
     () =>
@@ -239,8 +267,10 @@ export const AnimatedLineChart = ({
     [points, labelKey, height, muted]
   );
 
-  // The curve is revealed from left to right.
+  // The curve is revealed from left to right by redrawing the path up to revealX.
+  // No ClipPath: on native Android an animated clip often never redraws, which hid the line.
   const revealX = padX + (plotW + 8) * easeInOutCubic(p);
+  const { line, area } = buildCurve(points, revealX, baseY);
 
   return (
     <Animated.View ref={ref} onLayout={onLayout} collapsable={false} style={entrance}>
@@ -250,20 +280,15 @@ export const AnimatedLineChart = ({
             <Stop offset="0" stopColor={color} stopOpacity={0.22} />
             <Stop offset="1" stopColor={color} stopOpacity={0.02} />
           </LinearGradient>
-          <ClipPath id={clipId}>
-            <Rect x={0} y={0} width={Math.max(revealX, 0)} height={height} />
-          </ClipPath>
         </Defs>
 
         {gridLines}
         {axis}
 
-        <G clipPath={`url(#${clipId})`}>
-          {!!area && <Path d={area} fill={`url(#${areaId})`} />}
-          {points.length > 1 && (
-            <Path d={line} fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-          )}
-        </G>
+        {!!area && <Path d={area} fill={`url(#${areaId})`} />}
+        {!!line && (
+          <Path d={line} fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+        )}
 
         {points.map((pt, i) => {
           const appear = clamp01((revealX - pt.x) / 22);
