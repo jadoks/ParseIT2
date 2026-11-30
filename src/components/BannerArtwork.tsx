@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
@@ -122,13 +122,36 @@ const Motif = ({ id, c }: { id: number; c: string }) => {
 
 let gradientCount = 0;
 
-export const BannerArtwork = ({ themeId, compact = false }: { themeId: number; compact?: boolean }) => {
+type ArtworkProps = {
+  themeId: number;
+  compact?: boolean;
+  // Space kept free under the artwork (the banner's dots and arrows). 0 for previews.
+  bottomSpace?: number;
+};
+
+export const BannerArtwork = ({ themeId, compact = false, bottomSpace }: ArtworkProps) => {
   const theme = BANNER_THEMES.find((t) => t.id === themeId) ?? BANNER_THEMES[DEFAULT_KEY - 1];
   // Unique per instance: on the web, SVG ids are shared by the whole page.
   const gradientId = useRef(`bannerBg${++gradientCount}`).current;
+  // The artwork is sized from the real box, so it scales correctly at any width or height.
+  const [box, setBox] = useState({ width: 0, height: 0 });
+
+  const top = Math.min(12, box.height * 0.05);
+  const bottom = bottomSpace ?? (compact ? 22 : 46);
+  const right = compact ? 4 : 18;
+  // The artwork keeps its 200 x 160 shape: as tall as fits, but never too wide for the box.
+  const artWidth = Math.max(0, Math.min((box.height - top - bottom) * 1.25, box.width * (compact ? 0.37 : 0.4)));
+  const artHeight = artWidth / 1.25;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents="none"
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        setBox({ width, height });
+      }}
+    >
       <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
         <Defs>
           <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
@@ -139,17 +162,24 @@ export const BannerArtwork = ({ themeId, compact = false }: { themeId: number; c
         </Defs>
         <Rect x={0} y={0} width={100} height={100} fill={`url(#${gradientId})`} />
       </Svg>
-      <View style={[styles.motif, { width: compact ? '37%' : '40%', opacity: compact ? 0.65 : 1, right: compact ? 4 : 18, bottom: compact ? 22 : 46 }]}>
-        <Svg width="100%" height="100%" viewBox="0 0 200 160" preserveAspectRatio="xMaxYMid meet">
-          <Circle cx={124} cy={80} r={74} fill={theme.accent} opacity={0.07} />
-          <Circle cx={124} cy={80} r={52} fill={theme.accent} opacity={0.06} />
-          <Motif id={theme.id} c={theme.accent} />
-        </Svg>
-      </View>
+      {artWidth > 0 && (
+        <View
+          style={{
+            position: 'absolute',
+            right,
+            top: top + (box.height - top - bottom - artHeight) / 2,
+            width: artWidth,
+            height: artHeight,
+            opacity: compact ? 0.65 : 1,
+          }}
+        >
+          <Svg width={artWidth} height={artHeight} viewBox="0 -3 200 166">
+            <Circle cx={124} cy={80} r={74} fill={theme.accent} opacity={0.07} />
+            <Circle cx={124} cy={80} r={52} fill={theme.accent} opacity={0.06} />
+            <Motif id={theme.id} c={theme.accent} />
+          </Svg>
+        </View>
+      )}
     </View>
   );
 };
-
-const styles = StyleSheet.create({
-  motif: { position: 'absolute', top: 12, bottom: 22 },
-});

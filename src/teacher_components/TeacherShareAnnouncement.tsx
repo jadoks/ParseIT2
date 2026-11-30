@@ -1326,15 +1326,16 @@ export default function ShareAnnouncement({
                   onPress={() => setSelectedBg(bg.id)}
                   style={[
                     styles.bgOption,
+                    isMobile ? styles.bgOptionMobile : styles.bgOptionWide,
                     selectedBg === bg.id && styles.bgOptionSelected,
                   ]}
                   activeOpacity={0.85}
+                  accessibilityLabel={`${bg.name} banner`}
                 >
-                  <BannerArtwork themeId={bg.id} />
-                          <Text style={styles.bgName}>{bg.name}</Text>
+                  <BannerArtwork themeId={bg.id} bottomSpace={4} />
                   {selectedBg === bg.id && (
-                    <View style={styles.checkOverlay}>
-                      <Ionicons name="checkmark-circle" size={24} color="#FFF" />
+                    <View style={styles.checkBadge}>
+                      <Ionicons name="checkmark" size={16} color="#FFF" />
                     </View>
                   )}
                 </TouchableOpacity>
@@ -1644,15 +1645,16 @@ export default function ShareAnnouncement({
                       onPress={() => setEditBg(bg.id)}
                       style={[
                         styles.bgOption,
+                        isMobile ? styles.bgOptionMobile : styles.bgOptionWide,
                         editBg === bg.id && styles.bgOptionSelected,
                       ]}
                       activeOpacity={0.85}
+                      accessibilityLabel={`${bg.name} banner`}
                     >
-                      <BannerArtwork themeId={bg.id} />
-                          <Text style={styles.bgName}>{bg.name}</Text>
+                      <BannerArtwork themeId={bg.id} bottomSpace={4} />
                       {editBg === bg.id && (
-                        <View style={styles.checkOverlay}>
-                          <Ionicons name="checkmark-circle" size={24} color="#FFF" />
+                        <View style={styles.checkBadge}>
+                          <Ionicons name="checkmark" size={16} color="#FFF" />
                         </View>
                       )}
                     </TouchableOpacity>
@@ -1881,11 +1883,13 @@ const styles = StyleSheet.create({
   dateTimeBox: { flex: 1, minWidth: 220 },
 
   selectorOutlineBox: { borderWidth: 1.5, borderColor: '#718096', borderRadius: 14, padding: 15, marginBottom: 35, backgroundColor: '#FFF' },
-  bgGrid: { marginTop: 10 },
-  bgOption: { width: '100%', height: 80, borderRadius: 14, marginBottom: 12, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0' },
+  bgGrid: { marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  // Height follows the width, so tiles keep a banner shape on every screen.
+  bgOptionMobile: { width: '100%', aspectRatio: 2.6 },
+  bgOptionWide: { width: '48.8%', aspectRatio: 2.8 },
+  bgOption: { borderRadius: 14, marginBottom: 12, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0' },
   bgOptionSelected: { borderColor: '#8B0000', borderWidth: 3 },
-  bgName: { fontFamily: FONT_BODY, position: 'absolute', left: 14, bottom: 10, fontSize: 13, fontWeight: '700', color: '#3A1414' },
-  checkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(183, 28, 28, 0.3)', justifyContent: 'center', alignItems: 'center' },
+  checkBadge: { position: 'absolute', top: 8, left: 8, width: 26, height: 26, borderRadius: 13, backgroundColor: '#8B0000', justifyContent: 'center', alignItems: 'center' },
 
   submitBtn: { backgroundColor: '#8B0000', paddingVertical: 16, borderRadius: 14, alignItems: 'center' },
   submitBtnDisabled: { opacity: 0.7 },
