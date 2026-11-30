@@ -582,7 +582,6 @@ const Dashboard2 = ({
   const isMobile = width < 768;
   const isTablet = width >= 768 && width < 1200;
   const isLargeScreen = width >= 1200;
-  const bannerHeight = isMobile ? 110 : isTablet ? 125 : 140;
   const optionGridItemStyle = isMobile
     ? styles.optionGridItemMobile
     : isLargeScreen
@@ -1567,29 +1566,7 @@ const refreshClassesAfterStorageWrite = async (pinFrontId?: string) => {
               </Text>
             </View>
 
-            {isLoading ? (
-              <AnnouncementBanner announcements={[]} isLoading={true} />
-            ) : announcements.length > 0 ? (
-              <AnnouncementBanner announcements={announcements} />
-            ) : (
-              <View style={[styles.banner, { height: bannerHeight }]}>
-                <View style={styles.bannerContent}>
-                  <Text
-                    style={[styles.bannerDay, { fontSize: isMobile ? 13 : 14 }]}
-                  >
-                    No announcements yet
-                  </Text>
-                  <Text
-                    style={[
-                      styles.bannerLocation,
-                      { fontSize: isMobile ? 16 : isTablet ? 18 : 20 },
-                    ]}
-                  >
-                    Create an announcement to keep your classes updated
-                  </Text>
-                </View>
-              </View>
-            )}
+            <AnnouncementBanner announcements={announcements} isLoading={isLoading} />
           </View>
 
           {/* 🔥 NEW: "My Classes" header row (title + See All + Create Class)

@@ -160,7 +160,6 @@ const Dashboard = ({
   const pagePadding = isMobile ? 14 : isTablet ? 24 : 32;
   const titleSize = isMobile ? 22 : isTablet ? 24 : 28;
   const titleIconSize = isMobile ? 18 : isTablet ? 20 : 22;
-  const bannerHeight = isMobile ? 110 : isTablet ? 125 : 140;
   const contentMaxWidth = isLargeScreen ? 1280 : 1100;
 
   const showToast = (message: string, type: ToastType = 'success') => {
@@ -489,33 +488,12 @@ const Dashboard = ({
             </TouchableOpacity>
           </View>
 
-          {isLoading ? (
-            <AnnouncementBanner announcements={[]} isLoading={true} />
-          ) : announcements.length > 0 ? (
-            <AnnouncementBanner
-              announcements={announcements}
-              focusAnnouncementId={initialAnnouncementId}
-              onConsumedFocus={onConsumedInitialAnnouncement}
-            />
-          ) : (
-            <View style={[styles.banner, { height: bannerHeight }]}>
-              <View style={styles.bannerContent}>
-                <Text
-                  style={[styles.bannerDay, { fontSize: isMobile ? 13 : 14 }]}
-                >
-                  No announcements yet
-                </Text>
-                <Text
-                  style={[
-                    styles.bannerLocation,
-                    { fontSize: isMobile ? 16 : isTablet ? 18 : 20 },
-                  ]}
-                >
-                  Stay tuned for updates from your courses
-                </Text>
-              </View>
-            </View>
-          )}
+          <AnnouncementBanner
+            announcements={announcements}
+            isLoading={isLoading}
+            focusAnnouncementId={initialAnnouncementId}
+            onConsumedFocus={onConsumedInitialAnnouncement}
+          />
           </View>
 
           {/* 🔥 NEW: "Student Performance Snapshot" title + stat grid now

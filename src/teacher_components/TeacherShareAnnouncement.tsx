@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Modal,
   Platform,
   SafeAreaView,
@@ -20,6 +19,7 @@ import {
 // relative to this file (e.g. "../Final_Admin_Components/Toast").
 // ✅ Shared toast — one persistent <Toast> lives in App.tsx (ToastProvider).
 import { useToast } from '../Final_Admin_Components/ToastProvider';
+import { BANNER_THEMES, BannerArtwork } from '../components/BannerArtwork';
 import { FONT_BODY, FONT_TITLE, WEIGHT_EMPHASIS, WEIGHT_TITLE } from '../theme/typography';
 
 export type ShareAnnouncementClassItem = {
@@ -63,12 +63,6 @@ interface ShareAnnouncementProps {
 
 type ToastType = 'success' | 'error' | 'info';
 
-const BACKGROUNDS = [
-  { id: 1, image: require('../../assets/images/Banner1.png') },
-  { id: 2, image: require('../../assets/images/Banner2.png') },
-  { id: 3, image: require('../../assets/images/Banner3.png') },
-  { id: 4, image: require('../../assets/images/Banner4.png') },
-];
 
 const fontFamily = Platform.select({
   ios: 'System',
@@ -1326,7 +1320,7 @@ export default function ShareAnnouncement({
             <Text style={styles.innerLabel}>Select Background Banner</Text>
 
             <View style={styles.bgGrid}>
-              {BACKGROUNDS.map((bg) => (
+              {BANNER_THEMES.map((bg) => (
                 <TouchableOpacity
                   key={bg.id}
                   onPress={() => setSelectedBg(bg.id)}
@@ -1336,7 +1330,8 @@ export default function ShareAnnouncement({
                   ]}
                   activeOpacity={0.85}
                 >
-                  <Image source={bg.image} style={styles.bgImage} />
+                  <BannerArtwork themeId={bg.id} />
+                          <Text style={styles.bgName}>{bg.name}</Text>
                   {selectedBg === bg.id && (
                     <View style={styles.checkOverlay}>
                       <Ionicons name="checkmark-circle" size={24} color="#FFF" />
@@ -1643,7 +1638,7 @@ export default function ShareAnnouncement({
                 <Text style={styles.innerLabel}>Select Background Banner</Text>
 
                 <View style={styles.bgGrid}>
-                  {BACKGROUNDS.map((bg) => (
+                  {BANNER_THEMES.map((bg) => (
                     <TouchableOpacity
                       key={bg.id}
                       onPress={() => setEditBg(bg.id)}
@@ -1653,7 +1648,8 @@ export default function ShareAnnouncement({
                       ]}
                       activeOpacity={0.85}
                     >
-                      <Image source={bg.image} style={styles.bgImage} />
+                      <BannerArtwork themeId={bg.id} />
+                          <Text style={styles.bgName}>{bg.name}</Text>
                       {editBg === bg.id && (
                         <View style={styles.checkOverlay}>
                           <Ionicons name="checkmark-circle" size={24} color="#FFF" />
@@ -1888,7 +1884,7 @@ const styles = StyleSheet.create({
   bgGrid: { marginTop: 10 },
   bgOption: { width: '100%', height: 80, borderRadius: 14, marginBottom: 12, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0' },
   bgOptionSelected: { borderColor: '#8B0000', borderWidth: 3 },
-  bgImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  bgName: { fontFamily: FONT_BODY, position: 'absolute', left: 14, bottom: 10, fontSize: 13, fontWeight: '700', color: '#3A1414' },
   checkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(183, 28, 28, 0.3)', justifyContent: 'center', alignItems: 'center' },
 
   submitBtn: { backgroundColor: '#8B0000', paddingVertical: 16, borderRadius: 14, alignItems: 'center' },
