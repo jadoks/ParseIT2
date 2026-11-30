@@ -26,6 +26,8 @@ import { createAvatarThumbs } from "./avatarThumbs.js";
 // Global Gemini gate: concurrency cap, queue, shared 429 cooldown, cost log + daily budget (see aiGate.js)
 import { configureAIGate, recordAIUsage, runAI, setSpentToday, wrapGenAI } from "./aiGate.js";
 // Shared YouTube search cache + quota guard (see youtubeCache.js)
+import { createYouTubeCache } from "./youtubeCache.js";
+// Short-lived cache for heavy read-only list routes (see responseCache.js)
 import {
   getLiveStreamStats,
   hasLiveStream,
@@ -36,8 +38,8 @@ import {
   publishToPeople,
   setLiveClassIds,
 } from "./liveEvents.js";
+import { createResponseCache } from "./responseCache.js";
 import { createUserDataRoster, ROSTER_REJECTION_MESSAGE } from "./userDataRoster.js";
-import { createYouTubeCache } from "./youtubeCache.js";
 // Teacher program upload + admin-configurable sections (see teacherPrograms.js)
 import { DEFAULT_SECTION_CONFIG, registerTeacherProgramRoutes } from "./teacherPrograms.js";
 // BSIT prospectus + per-student curriculum progress (see prospectus.js)
@@ -727,6 +729,19 @@ async function buildLatinHonorsWorkbook(students) {
   );
   app.use(express.json({ limit: "50mb" }));
   app.use(cookieParser());
+
+  // Heavy list routes (/students, /honor-roll, /admin-analytics) read whole Firestore
+  // collections. Their answers are kept for LIST_CACHE_SECONDS (default 30; 0 = off) and
+  // dropped as soon as a route that changes that data finishes, so admins see their own edits.
+  const responseCache = createResponseCache();
+  const LIST_CACHE_MS = Math.max(0, Number(process.env.LIST_CACHE_SECONDS ?? 30)) * 1000;
+  const DATA_WRITE_PATH = /^\/(auth\/(register|complete-first-login|change-email|update-user-images)|update-|delete-|create-|add-|remove-|upload-student-grade|upload-class|join-class|leave-class|class-members|submit-|unsubmit-|grade-submission|student-activities)/;
+  app.use((req, res, next) => {
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && DATA_WRITE_PATH.test(req.path)) {
+      res.on("finish", () => responseCache.clear());
+    }
+    next();
+  });
 
   admin.initializeApp({
     credential: admin.credential.cert(firebaseServiceAccount),
@@ -8384,7 +8399,12 @@ app.post("/create-admin", async (req, res) => {
     }
   });
 
-  app.get("/students", async (req, res) => {
+  // /students and /honor-roll used to be open to anyone. They now need a login.
+  // If some screen of yours calls them before login and breaks (401), set PUBLIC_LISTS=1 on
+  // Render to put the old behaviour back while you fix that screen.
+  const listAuth = process.env.PUBLIC_LISTS === "1" ? (req, res, next) => next() : requireAuth;
+
+  app.get("/students", listAuth, responseCache.middleware(LIST_CACHE_MS), async (req, res) => {
     try {
       const snapshot = await db.collection("students").get();
 
@@ -9716,7 +9736,7 @@ app.post("/create-admin", async (req, res) => {
     }
   });
 
-  app.get("/admin-analytics", requireAuth, requireRoleOrSelf({ allowedRoles: [] }), async (req, res) => {
+  app.get("/admin-analytics", requireAuth, requireRoleOrSelf({ allowedRoles: [] }), responseCache.middleware(LIST_CACHE_MS), async (req, res) => {
     try {
       const filterSchoolYear = normalizeOptionalText(req.query.schoolYear);
       const filterSemester = normalizeOptionalText(req.query.semester);
@@ -16854,7 +16874,7 @@ app.get(
    *   best (lowest-number) GWA across ALL year levels and sections — ties included.
    * 
    */
-  app.get("/honor-roll", async (req, res) => {
+  app.get("/honor-roll", listAuth, responseCache.middleware(LIST_CACHE_MS), async (req, res) => {
     try {
       const schoolYear = normalizeOptionalText(req.query.schoolYear);
       const semester = normalizeOptionalText(req.query.semester);
