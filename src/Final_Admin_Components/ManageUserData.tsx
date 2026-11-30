@@ -892,9 +892,6 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
     <View style={styles.screen}>
       {/* ── Header ── */}
       <View style={styles.headerRow}>
-        <View style={styles.headerIconBox}>
-          <Ionicons name="people-outline" size={isMobile ? 22 : 26} color="#FFFFFF" />
-        </View>
         <View style={styles.headerTextWrap}>
           <View style={styles.titleRow}>
             <Text style={[styles.pageTitle, isMobile && styles.pageTitleMobile]}>
@@ -1134,15 +1131,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     marginBottom: 18,
-  },
-  headerIconBox: {
-    width: 52,
-    height: 52,
-    borderRadius: 18,
-    backgroundColor: "#8B0000",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 14,
   },
   headerTextWrap: {
     flex: 1,
