@@ -144,10 +144,17 @@ type RosterCardProps = {
   uploadLocked: boolean;
   result: UploadResult | null;
   isWide: boolean;
+  isMobile: boolean;
   highlightIds: Record<string, boolean>;
   onAdd: () => void;
   onDelete: (record: RosterRecord) => void;
 };
+
+function getInitials(first?: string, last?: string): string {
+  const a = String(first ?? "").trim().charAt(0);
+  const b = String(last ?? "").trim().charAt(0);
+  return (a + b).toUpperCase() || "?";
+}
 
 function RosterCard({
   title,
@@ -160,6 +167,7 @@ function RosterCard({
   uploadLocked,
   result,
   isWide,
+  isMobile,
   highlightIds,
   onAdd,
   onDelete,
@@ -188,6 +196,7 @@ function RosterCard({
   const visible = filtered.slice(0, visibleCount);
   const registeredCount = records.filter((r) => r.registered).length;
   const pendingCount = records.length - registeredCount;
+  const percent = records.length ? Math.round((registeredCount / records.length) * 100) : 0;
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -200,8 +209,9 @@ function RosterCard({
   const issues = result?.errors || [];
   const shownIssues = showAllIssues ? issues : issues.slice(0, ISSUES_PREVIEW);
 
-  return (
-    <View style={[styles.card, isWide && styles.cardWide]}>
+  // ── Left / top pane: summary + upload ──────────────────────────────────────
+  const uploadPane = (
+    <View style={[styles.uploadPane, isWide && styles.uploadPaneWide]}>
       <View style={styles.cardHeader}>
         <View style={styles.cardIconBox}>
           <Ionicons name={icon} size={22} color="#8B0000" />
@@ -209,12 +219,34 @@ function RosterCard({
         <View style={styles.cardHeaderText}>
           <Text style={styles.cardTitle}>{title}</Text>
           <Text style={styles.cardSubtitle}>
-            {loading
-              ? "Loading list..."
-              : `${records.length} on the list, ${registeredCount} registered`}
+            {loading ? "Loading list..." : `Official ${singular} list`}
           </Text>
         </View>
       </View>
+
+      <View style={styles.statsRow}>
+        <View style={styles.statTile}>
+          <Text style={styles.statValue}>{loading ? "–" : records.length}</Text>
+          <Text style={styles.statLabel}>On list</Text>
+        </View>
+        <View style={[styles.statTile, styles.statTileGood]}>
+          <Text style={[styles.statValue, styles.statValueGood]}>{loading ? "–" : registeredCount}</Text>
+          <Text style={[styles.statLabel, styles.statLabelGood]}>Registered</Text>
+        </View>
+        <View style={[styles.statTile, styles.statTileWarn]}>
+          <Text style={[styles.statValue, styles.statValueWarn]}>{loading ? "–" : pendingCount}</Text>
+          <Text style={[styles.statLabel, styles.statLabelWarn]}>Pending</Text>
+        </View>
+      </View>
+
+      {!loading && records.length > 0 && (
+        <View style={styles.progressWrap}>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${percent}%` }]} />
+          </View>
+          <Text style={styles.progressText}>{percent}% have registered</Text>
+        </View>
+      )}
 
       <TouchableOpacity
         style={[styles.primaryButton, uploadLocked && styles.primaryButtonDisabled]}
@@ -239,9 +271,12 @@ function RosterCard({
 
       {result && (
         <View style={styles.resultBox}>
-          <Text style={styles.resultFile} numberOfLines={1}>
-            {result.fileName}
-          </Text>
+          <View style={styles.resultFileRow}>
+            <Ionicons name="document-text-outline" size={16} color="#7A4A4A" />
+            <Text style={styles.resultFile} numberOfLines={1}>
+              {result.fileName}
+            </Text>
+          </View>
           <View style={styles.resultChips}>
             <View style={[styles.resultChip, styles.resultChipGood]}>
               <Text style={[styles.resultChipText, styles.resultChipTextGood]}>
@@ -269,7 +304,10 @@ function RosterCard({
 
           {issues.length > 0 && (
             <View style={styles.issuesBox}>
-              <Text style={styles.issuesTitle}>Fix these rows and upload again</Text>
+              <View style={styles.issuesTitleRow}>
+                <Ionicons name="alert-circle-outline" size={16} color="#8A5200" />
+                <Text style={styles.issuesTitle}>Fix these rows and upload again</Text>
+              </View>
               {shownIssues.map((issue, index) => (
                 <Text key={`${issue.row}-${index}`} style={styles.issueText}>
                   {issue.row}: {issue.message}
@@ -289,7 +327,12 @@ function RosterCard({
           )}
         </View>
       )}
+    </View>
+  );
 
+  // ── Right / bottom pane: search, filters, list ─────────────────────────────
+  const listPane = (
+    <View style={[styles.listPane, isWide && styles.listPaneWide]}>
       <View style={styles.searchWrap}>
         <Ionicons name="search-outline" size={18} color="#A07C7C" />
         <TextInput
@@ -341,7 +384,9 @@ function RosterCard({
         </View>
       ) : records.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Ionicons name="document-text-outline" size={30} color="#C9A3A3" />
+          <View style={styles.emptyIconCircle}>
+            <Ionicons name="document-text-outline" size={28} color="#B88A8A" />
+          </View>
           <Text style={styles.emptyTitle}>No {title.toLowerCase()} on the list yet</Text>
           <Text style={styles.emptyText}>
             Choose {addLabel} to upload your {singular} list. Nobody can register as a{" "}
@@ -350,6 +395,9 @@ function RosterCard({
         </View>
       ) : filtered.length === 0 ? (
         <View style={styles.emptyBox}>
+          <View style={styles.emptyIconCircle}>
+            <Ionicons name="search-outline" size={26} color="#B88A8A" />
+          </View>
           <Text style={styles.emptyText}>
             {query
               ? `No match for "${search.trim()}".`
@@ -359,49 +407,98 @@ function RosterCard({
           </Text>
         </View>
       ) : (
-        <View>
-          {visible.map((record) => (
-            <View key={record.userId} style={styles.recordRow}>
-              <View style={styles.recordBody}>
-                <Text style={styles.recordName} numberOfLines={1}>
-                  {toTitleCase(record.lastName)}, {toTitleCase(record.firstName)}
-                </Text>
-                <View style={styles.recordMetaRow}>
-                  <Text style={styles.recordMeta}>ID {record.userId}</Text>
-                  <Text style={styles.recordMeta}>Born {formatBirthday(record.birthday)}</Text>
-                  <View
-                    style={[
-                      styles.statusChip,
-                      record.registered && styles.statusChipDone,
-                      record.registered && highlightIds[record.userId] && styles.statusChipFresh,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusChipText,
-                        record.registered && styles.statusChipTextDone,
-                      ]}
-                    >
-                      {record.registered
-                        ? highlightIds[record.userId]
-                          ? "Registered · just now"
-                          : "Registered"
-                        : "Not registered"}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-              <TouchableOpacity
-                style={styles.deleteButton}
-                onPress={() => onDelete(record)}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${toTitleCase(`${record.firstName} ${record.lastName}`)} from the list`}
-              >
-                <Ionicons name="trash-outline" size={18} color="#8B0000" />
-              </TouchableOpacity>
+        <View style={styles.listBox}>
+          {!isMobile && (
+            <View style={styles.tableHeader}>
+              <View style={styles.avatarSpacer} />
+              <Text style={[styles.tableHeadText, styles.colName]}>Name</Text>
+              <Text style={[styles.tableHeadText, styles.colBirthday]}>Birthday</Text>
+              <Text style={[styles.tableHeadText, styles.colStatus]}>Status</Text>
+              <View style={styles.deleteSpacer} />
             </View>
-          ))}
+          )}
+
+          {visible.map((record, index) => {
+            const fresh = record.registered && !!highlightIds[record.userId];
+            const statusText = record.registered
+              ? fresh
+                ? "Registered · just now"
+                : "Registered"
+              : "Not registered";
+
+            const statusChip = (
+              <View
+                style={[
+                  styles.statusChip,
+                  record.registered && styles.statusChipDone,
+                  fresh && styles.statusChipFresh,
+                ]}
+              >
+                <View
+                  style={[styles.statusDot, record.registered && styles.statusDotDone]}
+                />
+                <Text
+                  style={[styles.statusChipText, record.registered && styles.statusChipTextDone]}
+                >
+                  {statusText}
+                </Text>
+              </View>
+            );
+
+            return (
+              <View
+                key={record.userId}
+                style={[
+                  styles.recordRow,
+                  index === visible.length - 1 && styles.recordRowLast,
+                  fresh && styles.recordRowFresh,
+                ]}
+              >
+                <View style={[styles.avatar, record.registered && styles.avatarDone]}>
+                  <Text style={[styles.avatarText, record.registered && styles.avatarTextDone]}>
+                    {getInitials(record.firstName, record.lastName)}
+                  </Text>
+                </View>
+
+                {isMobile ? (
+                  <View style={styles.recordBody}>
+                    <Text style={styles.recordName} numberOfLines={1}>
+                      {toTitleCase(record.lastName)}, {toTitleCase(record.firstName)}
+                    </Text>
+                    <Text style={styles.recordMeta} numberOfLines={1}>
+                      ID {record.userId}  ·  Born {formatBirthday(record.birthday)}
+                    </Text>
+                    <View style={styles.statusWrapMobile}>{statusChip}</View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={[styles.colName, styles.recordBodyCol]}>
+                      <Text style={styles.recordName} numberOfLines={1}>
+                        {toTitleCase(record.lastName)}, {toTitleCase(record.firstName)}
+                      </Text>
+                      <Text style={styles.recordMeta} numberOfLines={1}>
+                        ID {record.userId}
+                      </Text>
+                    </View>
+                    <Text style={[styles.recordCell, styles.colBirthday]} numberOfLines={1}>
+                      {formatBirthday(record.birthday)}
+                    </Text>
+                    <View style={[styles.colStatus, styles.statusCol]}>{statusChip}</View>
+                  </>
+                )}
+
+                <TouchableOpacity
+                  style={styles.deleteButton}
+                  onPress={() => onDelete(record)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${toTitleCase(`${record.firstName} ${record.lastName}`)} from the list`}
+                >
+                  <Ionicons name="trash-outline" size={18} color="#8B0000" />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
 
           {filtered.length > visible.length && (
             <TouchableOpacity
@@ -413,19 +510,34 @@ function RosterCard({
                 Show {Math.min(PAGE_SIZE, filtered.length - visible.length)} more (
                 {filtered.length - visible.length} remaining)
               </Text>
+              <Ionicons name="chevron-down" size={15} color="#7A4A4A" />
             </TouchableOpacity>
           )}
         </View>
       )}
     </View>
   );
+
+  return (
+    <View
+      style={[
+        styles.card,
+        isMobile && styles.cardMobile,
+        isWide && styles.cardWide,
+      ]}
+    >
+      {uploadPane}
+      {listPane}
+    </View>
+  );
 }
+
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
 export default function ManageUserData({ width, apiBaseUrl }: Props) {
   const isMobile = width < 768;
-  const isWide = width >= 1000;
+  const isWide = width >= 1100;
 
   // One list at a time: Students | Teachers. Both stay mounted, so each keeps its own search
   // text, "show more" position and last upload result when you switch back and forth.
@@ -775,57 +887,81 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
   const maxSizeLabel = formatBytes(config.maxFileSizeBytes);
   const typesLabel = formatExtensionList(config.allowedExtensions);
 
+
   return (
-    <View>
-      <View style={styles.titleRow}>
-        <Text style={styles.pageTitle}>User Data Management</Text>
-        {!loading && (
-          <View style={[styles.livePill, liveState === "offline" && styles.livePillOffline]}>
-            <View style={[styles.liveDot, liveState === "offline" && styles.liveDotOffline]} />
-            <Text style={[styles.liveText, liveState === "offline" && styles.liveTextOffline]}>
-              {liveState === "live" ? "Live" : "Reconnecting..."}
+    <View style={styles.screen}>
+      {/* ── Header ── */}
+      <View style={styles.headerRow}>
+        <View style={styles.headerIconBox}>
+          <Ionicons name="people-outline" size={isMobile ? 22 : 26} color="#FFFFFF" />
+        </View>
+        <View style={styles.headerTextWrap}>
+          <View style={styles.titleRow}>
+            <Text style={[styles.pageTitle, isMobile && styles.pageTitleMobile]}>
+              User Data Management
+            </Text>
+            {!loading && (
+              <View style={[styles.livePill, liveState === "offline" && styles.livePillOffline]}>
+                <View style={[styles.liveDot, liveState === "offline" && styles.liveDotOffline]} />
+                <Text style={[styles.liveText, liveState === "offline" && styles.liveTextOffline]}>
+                  {liveState === "live" ? "Live" : "Reconnecting..."}
+                </Text>
+              </View>
+            )}
+          </View>
+          <Text style={styles.pageSubtitle}>
+            Upload the official student and teacher lists. Only people on these lists can create an
+            account.
+          </Text>
+        </View>
+      </View>
+
+      {/* ── Upload guidelines ── */}
+      <View style={[styles.rulesBox, isMobile && styles.rulesBoxMobile]}>
+        <View style={styles.rulesGrid}>
+          <View style={[styles.ruleTile, isMobile && styles.ruleTileMobile]}>
+            <View style={styles.ruleIconBox}>
+              <Ionicons name="list-outline" size={18} color="#8B0000" />
+            </View>
+            <Text style={styles.ruleText}>
+              <Text style={styles.ruleStrong}>Columns{"\n"}</Text>
+              First Name, Last Name, User ID, Birthday
             </Text>
           </View>
-        )}
-      </View>
-      <Text style={styles.pageSubtitle}>
-        Upload the official student and teacher lists. Only people on these lists can create an
-        account.
-      </Text>
-
-      <View style={styles.rulesBox}>
-        <View style={styles.ruleRow}>
-          <Ionicons name="list-outline" size={18} color="#8B0000" />
-          <Text style={styles.ruleText}>
-            <Text style={styles.ruleStrong}>Columns: </Text>
-            First Name, Last Name, User ID, Birthday
-          </Text>
-        </View>
-        <View style={styles.ruleRow}>
-          <Ionicons name="document-attach-outline" size={18} color="#8B0000" />
-          <Text style={styles.ruleText}>
-            <Text style={styles.ruleStrong}>Accepted files: </Text>
-            {typesLabel}, up to {maxSizeLabel}
-          </Text>
-        </View>
-        {showGuide && (
-          <>
-            <View style={styles.ruleRow}>
-              <Ionicons name="shield-checkmark-outline" size={18} color="#8B0000" />
-              <Text style={styles.ruleText}>
-                <Text style={styles.ruleStrong}>At sign-up: </Text>
-                the User ID, name, and birthday must match the list, or the account is not created.
-              </Text>
+          <View style={[styles.ruleTile, isMobile && styles.ruleTileMobile]}>
+            <View style={styles.ruleIconBox}>
+              <Ionicons name="document-attach-outline" size={18} color="#8B0000" />
             </View>
-            <View style={styles.ruleRow}>
-              <Ionicons name="bulb-outline" size={18} color="#8B0000" />
-              <Text style={styles.ruleText}>
-                Excel or CSV files are read most reliably. PDF and Word files work best when the list
-                is a table.
-              </Text>
-            </View>
-          </>
-        )}
+            <Text style={styles.ruleText}>
+              <Text style={styles.ruleStrong}>Accepted files{"\n"}</Text>
+              {typesLabel}, up to {maxSizeLabel}
+            </Text>
+          </View>
+          {showGuide && (
+            <>
+              <View style={[styles.ruleTile, isMobile && styles.ruleTileMobile]}>
+                <View style={styles.ruleIconBox}>
+                  <Ionicons name="shield-checkmark-outline" size={18} color="#8B0000" />
+                </View>
+                <Text style={styles.ruleText}>
+                  <Text style={styles.ruleStrong}>At sign-up{"\n"}</Text>
+                  The User ID, name, and birthday must match the list, or the account is not
+                  created.
+                </Text>
+              </View>
+              <View style={[styles.ruleTile, isMobile && styles.ruleTileMobile]}>
+                <View style={styles.ruleIconBox}>
+                  <Ionicons name="bulb-outline" size={18} color="#8B0000" />
+                </View>
+                <Text style={styles.ruleText}>
+                  <Text style={styles.ruleStrong}>Tip{"\n"}</Text>
+                  Excel or CSV files are read most reliably. PDF and Word files work best when the
+                  list is a table.
+                </Text>
+              </View>
+            </>
+          )}
+        </View>
         <TouchableOpacity
           style={styles.guideToggle}
           onPress={() => setShowGuide((v) => !v)}
@@ -838,6 +974,7 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
         </TouchableOpacity>
       </View>
 
+      {/* ── Tabs ── */}
       <View style={[styles.tabBar, isMobile && styles.tabBarMobile]} accessibilityRole="tablist">
         {(
           [
@@ -871,6 +1008,7 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
         })}
       </View>
 
+      {/* ── Panels (both stay mounted so each keeps its own state) ── */}
       <View style={styles.panelWrap}>
         <View style={activeTab === "students" ? undefined : styles.hiddenPanel}>
           <RosterCard
@@ -884,7 +1022,8 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
             isUploading={uploading === "students"}
             uploadLocked={uploading !== null}
             result={results.students}
-            isWide={false}
+            isWide={isWide}
+            isMobile={isMobile}
             highlightIds={justRegistered}
             onAdd={() => handleAdd("students")}
             onDelete={(record) => setDeleteTarget({ type: "students", record })}
@@ -902,7 +1041,8 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
             isUploading={uploading === "teachers"}
             uploadLocked={uploading !== null}
             result={results.teachers}
-            isWide={false}
+            isWide={isWide}
+            isMobile={isMobile}
             highlightIds={justRegistered}
             onAdd={() => handleAdd("teachers")}
             onDelete={(record) => setDeleteTarget({ type: "teachers", record })}
@@ -910,13 +1050,14 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
         </View>
       </View>
 
+      {/* ── Delete confirmation ── */}
       <Modal
         visible={deleteTarget !== null}
         animationType="fade"
         transparent
         onRequestClose={() => !deleting && setDeleteTarget(null)}
       >
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, isMobile && styles.modalOverlayMobile]}>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => !deleting && setDeleteTarget(null)}
@@ -926,7 +1067,10 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
               <View style={styles.modalIconBox}>
                 <Ionicons name="trash-outline" size={22} color="#8B0000" />
               </View>
-              <Text style={styles.modalTitle}>Remove from list</Text>
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>Remove from list</Text>
+                <Text style={styles.modalSubtitle}>This action cannot be undone</Text>
+              </View>
             </View>
             <View style={styles.modalContent}>
               <Text style={styles.modalMessage}>
@@ -938,9 +1082,9 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
                   : "This also permanently deletes their account and everything tied to it (joined classes, submissions, uploaded grades and files, messages). This cannot be undone."}
               </Text>
             </View>
-            <View style={styles.modalFooter}>
+            <View style={[styles.modalFooter, isMobile && styles.modalFooterMobile]}>
               <TouchableOpacity
-                style={styles.modalSecondaryButton}
+                style={[styles.modalSecondaryButton, isMobile && styles.modalButtonMobile]}
                 onPress={() => setDeleteTarget(null)}
                 disabled={deleting}
                 activeOpacity={0.85}
@@ -948,7 +1092,7 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
                 <Text style={styles.modalSecondaryButtonText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.modalDangerButton}
+                style={[styles.modalDangerButton, isMobile && styles.modalButtonMobile]}
                 onPress={confirmDelete}
                 disabled={deleting}
                 activeOpacity={0.85}
@@ -963,25 +1107,61 @@ export default function ManageUserData({ width, apiBaseUrl }: Props) {
           </View>
         </View>
       </Modal>
-
     </View>
   );
 }
 
 // ─── Styles (same palette as the other admin screens) ────────────────────────
 
+const cardShadow = Platform.select({
+  web: { boxShadow: "0 2px 12px rgba(139, 0, 0, 0.06)" } as any,
+  default: {
+    shadowColor: "#8B0000",
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+});
+
 const styles = StyleSheet.create({
+  screen: {
+    width: "100%",
+  },
+
+  // Header
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 18,
+  },
+  headerIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: "#8B0000",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 14,
+  },
+  headerTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
-    marginBottom: 6,
+    marginBottom: 4,
+    gap: 10,
   },
   pageTitle: {
-    fontSize: 24,
-    fontWeight: "700",
+    fontSize: 26,
+    fontWeight: "800",
     color: "#2B1111",
-    marginRight: 12,
+  },
+  pageTitleMobile: {
+    fontSize: 21,
   },
   livePill: {
     flexDirection: "row",
@@ -1016,67 +1196,74 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
     color: "#8A6F6F",
-    marginBottom: 18,
     maxWidth: 640,
   },
 
+  // Guidelines
   rulesBox: {
     backgroundColor: "#FAF5F5",
     borderRadius: 20,
     borderWidth: 1,
     borderColor: "#EBD4D4",
-    padding: 16,
+    padding: 14,
     marginBottom: 20,
   },
-  ruleRow: {
+  rulesBoxMobile: {
+    padding: 12,
+    borderRadius: 18,
+  },
+  rulesGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  ruleTile: {
+    flexGrow: 1,
+    flexBasis: 260,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "flex-start",
-    marginVertical: 5,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#F0DEDE",
+    padding: 12,
+  },
+  ruleTileMobile: {
+    flexBasis: "100%",
+  },
+  ruleIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: "#F1E0E0",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
   },
   ruleText: {
     flex: 1,
-    marginLeft: 10,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     color: "#7A4A4A",
   },
   ruleStrong: {
     fontWeight: "800",
     color: "#2B1111",
+    fontSize: 14,
   },
-
-  cardsRow: {
-    flexDirection: "column",
-  },
-  cardsRowWide: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
-  card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "#EBD4D4",
-    padding: 20,
-    marginBottom: 20,
-  },
-  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
-  filterChip: {
+  guideToggle: {
     flexDirection: "row",
     alignItems: "center",
+    alignSelf: "flex-start",
     gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: "#FAF5F5",
-    borderWidth: 1,
-    borderColor: "#EBD4D4",
+    marginTop: 10,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
   },
-  filterChipActive: { backgroundColor: "#8B0000", borderColor: "#8B0000" },
-  filterChipText: { fontSize: 13, fontWeight: "700", color: "#7A4A4A" },
-  filterChipTextActive: { color: "#FFFFFF" },
-  filterChipCount: { fontSize: 12, fontWeight: "800", color: "#8B0000" },
-  filterChipCountActive: { color: "rgba(255,255,255,0.85)" },
+  guideToggleText: { fontSize: 13, fontWeight: "700", color: "#8B0000" },
+
+  // Tabs
   tabBar: {
     flexDirection: "row",
     alignSelf: "flex-start",
@@ -1092,7 +1279,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     borderRadius: 12,
   },
   tabItemMobile: { flex: 1, justifyContent: "center", paddingHorizontal: 10 },
@@ -1111,20 +1298,42 @@ const styles = StyleSheet.create({
   tabCountActive: { backgroundColor: "rgba(255,255,255,0.22)" },
   tabCountText: { fontSize: 12, fontWeight: "800", color: "#8B0000" },
   tabCountTextActive: { color: "#FFFFFF" },
-  panelWrap: { width: "100%", maxWidth: 960 },
+  panelWrap: { width: "100%", maxWidth: 1240 },
   hiddenPanel: { display: "none" },
-  guideToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    marginTop: 6,
-    paddingVertical: 4,
+
+  // Card (stacked on phone/tablet, two panes on desktop)
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#EBD4D4",
+    padding: 20,
+    marginBottom: 20,
+    ...(cardShadow as object),
   },
-  guideToggleText: { fontSize: 13, fontWeight: "700", color: "#8B0000" },
+  cardMobile: {
+    padding: 14,
+    borderRadius: 20,
+  },
   cardWide: {
-    flex: 1,
-    marginHorizontal: 10,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    padding: 22,
+  },
+
+  // Upload / summary pane
+  uploadPane: {
+    marginBottom: 18,
+  },
+  uploadPaneWide: {
+    width: 340,
+    marginBottom: 0,
+    marginRight: 22,
+    backgroundColor: "#FAF5F5",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#F0DEDE",
+    padding: 18,
   },
   cardHeader: {
     flexDirection: "row",
@@ -1142,6 +1351,7 @@ const styles = StyleSheet.create({
   },
   cardHeaderText: {
     flex: 1,
+    minWidth: 0,
   },
   cardTitle: {
     fontSize: 20,
@@ -1152,6 +1362,50 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#8A6F6F",
     marginTop: 2,
+  },
+
+  statsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
+  statTile: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    backgroundColor: "#F3E9E9",
+  },
+  statTileGood: { backgroundColor: "#E4F3E8" },
+  statTileWarn: { backgroundColor: "#FBE9D0" },
+  statValue: { fontSize: 22, fontWeight: "800", color: "#2B1111" },
+  statValueGood: { color: "#1E6B3A" },
+  statValueWarn: { color: "#8A5200" },
+  statLabel: { fontSize: 11, fontWeight: "700", color: "#8A6F6F", marginTop: 2 },
+  statLabelGood: { color: "#1E6B3A" },
+  statLabelWarn: { color: "#8A5200" },
+
+  progressWrap: {
+    marginBottom: 16,
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#EBD4D4",
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#1E9B4F",
+  },
+  progressText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#8A6F6F",
+    marginTop: 6,
   },
 
   primaryButton: {
@@ -1177,26 +1431,31 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: "#EBD4D4",
-    backgroundColor: "#FAF5F5",
+    backgroundColor: "#FFFFFF",
     padding: 14,
   },
+  resultFileRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 10,
+  },
   resultFile: {
+    flex: 1,
     fontSize: 13,
     fontWeight: "700",
     color: "#2B1111",
-    marginBottom: 8,
   },
   resultChips: {
     flexDirection: "row",
     flexWrap: "wrap",
+    gap: 8,
   },
   resultChip: {
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: "#F1E0E0",
-    marginRight: 8,
-    marginBottom: 4,
   },
   resultChipGood: {
     backgroundColor: "#E4F3E8",
@@ -1219,19 +1478,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     color: "#8A6F6F",
-    marginTop: 6,
+    marginTop: 8,
   },
   issuesBox: {
-    marginTop: 10,
-    paddingTop: 10,
+    marginTop: 12,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: "#EBD4D4",
+  },
+  issuesTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 8,
   },
   issuesTitle: {
     fontSize: 13,
     fontWeight: "800",
     color: "#2B1111",
-    marginBottom: 6,
   },
   issueText: {
     fontSize: 12,
@@ -1246,10 +1510,18 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 
+  // List pane
+  listPane: {
+    width: "100%",
+  },
+  listPaneWide: {
+    flex: 1,
+    width: undefined,
+    minWidth: 0,
+  },
   searchWrap: {
-    marginTop: 16,
-    marginBottom: 6,
-    height: 44,
+    marginBottom: 12,
+    height: 46,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "#EBD4D4",
@@ -1264,18 +1536,49 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: "#2B1111",
     paddingVertical: 0,
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : null),
   },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 },
+  filterChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: "#FAF5F5",
+    borderWidth: 1,
+    borderColor: "#EBD4D4",
+  },
+  filterChipActive: { backgroundColor: "#8B0000", borderColor: "#8B0000" },
+  filterChipText: { fontSize: 13, fontWeight: "700", color: "#7A4A4A" },
+  filterChipTextActive: { color: "#FFFFFF" },
+  filterChipCount: { fontSize: 12, fontWeight: "800", color: "#8B0000" },
+  filterChipCountActive: { color: "rgba(255,255,255,0.85)" },
 
   emptyBox: {
     alignItems: "center",
-    paddingVertical: 28,
+    paddingVertical: 36,
     paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: "#E2BFBF",
+    backgroundColor: "#FDFAFA",
+  },
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: "#F3E6E6",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: "800",
     color: "#2B1111",
-    marginTop: 10,
     marginBottom: 4,
     textAlign: "center",
   },
@@ -1287,36 +1590,105 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
 
+  // Records
+  listBox: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#F0DEDE",
+    overflow: "hidden",
+    backgroundColor: "#FFFFFF",
+  },
+  tableHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: "#FAF5F5",
+    borderBottomWidth: 1,
+    borderBottomColor: "#F0DEDE",
+  },
+  tableHeadText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#A07C7C",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  avatarSpacer: { width: 40, marginRight: 12 },
+  deleteSpacer: { width: 38, marginLeft: 8 },
+  colName: { flex: 1, minWidth: 0, paddingRight: 10 },
+  colBirthday: { width: 110 },
+  colStatus: { width: 170 },
+
   recordRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 12,
+    paddingHorizontal: 14,
     borderBottomWidth: 1,
     borderBottomColor: "#F3E6E6",
   },
+  recordRowLast: {
+    borderBottomWidth: 0,
+  },
+  recordRowFresh: {
+    backgroundColor: "#F2FAF4",
+  },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#F3E6E6",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  avatarDone: {
+    backgroundColor: "#E4F3E8",
+  },
+  avatarText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#8A6F6F",
+  },
+  avatarTextDone: {
+    color: "#1E6B3A",
+  },
   recordBody: {
     flex: 1,
-    paddingRight: 10,
+    minWidth: 0,
+    paddingRight: 8,
+  },
+  recordBodyCol: {
+    justifyContent: "center",
   },
   recordName: {
     fontSize: 15,
     fontWeight: "700",
     color: "#2B1111",
   },
-  recordMetaRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    marginTop: 4,
-  },
   recordMeta: {
     fontSize: 12,
     color: "#8A6F6F",
-    marginRight: 12,
+    marginTop: 2,
+  },
+  recordCell: {
+    fontSize: 13,
+    color: "#7A4A4A",
+  },
+  statusWrapMobile: {
+    flexDirection: "row",
+    marginTop: 6,
+  },
+  statusCol: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   statusChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 999,
     backgroundColor: "#F3E6E6",
   },
@@ -1326,6 +1698,16 @@ const styles = StyleSheet.create({
   statusChipFresh: {
     borderWidth: 1,
     borderColor: "#1E9B4F",
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#B79A9A",
+    marginRight: 6,
+  },
+  statusDotDone: {
+    backgroundColor: "#1E9B4F",
   },
   statusChipText: {
     fontSize: 11,
@@ -1342,16 +1724,17 @@ const styles = StyleSheet.create({
     backgroundColor: "#FAF5F5",
     alignItems: "center",
     justifyContent: "center",
+    marginLeft: 8,
   },
   showMoreButton: {
-    marginTop: 12,
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E2BFBF",
-    backgroundColor: "#FAF5F5",
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 6,
+    height: 46,
+    borderTopWidth: 1,
+    borderTopColor: "#F0DEDE",
+    backgroundColor: "#FAF5F5",
   },
   showMoreText: {
     fontSize: 13,
@@ -1359,12 +1742,17 @@ const styles = StyleSheet.create({
     color: "#7A4A4A",
   },
 
+  // Delete modal
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(43, 17, 17, 0.45)",
     justifyContent: "center",
     alignItems: "center",
     padding: 20,
+  },
+  modalOverlayMobile: {
+    justifyContent: "flex-end",
+    padding: 0,
   },
   modalCard: {
     width: "100%",
@@ -1377,11 +1765,14 @@ const styles = StyleSheet.create({
   },
   modalCardMobile: {
     maxWidth: "100%",
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderBottomWidth: 0,
   },
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     paddingTop: 22,
     paddingBottom: 16,
     borderBottomWidth: 1,
@@ -1391,18 +1782,28 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 16,
-    backgroundColor: "#F1E0E0",
+    backgroundColor: "#FBE4E4",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 14,
+  },
+  modalHeaderText: {
+    flex: 1,
+    minWidth: 0,
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: "800",
     color: "#2B1111",
   },
+  modalSubtitle: {
+    fontSize: 12,
+    color: "#B03A3A",
+    fontWeight: "600",
+    marginTop: 2,
+  },
   modalContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     paddingTop: 18,
     paddingBottom: 8,
   },
@@ -1412,11 +1813,19 @@ const styles = StyleSheet.create({
     color: "#7A4A4A",
   },
   modalFooter: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     paddingTop: 16,
     paddingBottom: 22,
     flexDirection: "row",
-    justifyContent: "center",
+    justifyContent: "flex-end",
+    gap: 12,
+  },
+  modalFooterMobile: {
+    paddingBottom: 28,
+  },
+  modalButtonMobile: {
+    flex: 1,
+    paddingHorizontal: 12,
   },
   modalSecondaryButton: {
     height: 46,
@@ -1427,7 +1836,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#FAF5F5",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
   },
   modalSecondaryButtonText: {
     fontSize: 14,
